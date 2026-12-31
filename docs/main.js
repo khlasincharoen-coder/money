@@ -125,8 +125,9 @@ function cardSettings(w) {
     h('details', null, h('summary', null, 'แก้รอบบัตร'), setup));
 }
 
-function setBudget(value) {
+function setBudget(value, carry = 0) {
   state.totalBudget = value;
+  state.budgetCarry = carry;
   state.budgetCycle = Store.cycle(state.paydays, today()).start;
   save();
 }
@@ -135,17 +136,33 @@ function budgetCard() {
   const found = Store.budgetPlan(state, today());
   if (!found) return null;
   const bill = h('input', { inputmode: 'decimal', value: String(found.bill) });
-  const amount = h('input', { inputmode: 'decimal', value: String(found.budget) });
-  bill.oninput = () => { amount.value = String(Math.max(0, Store.round(found.income - (toAmount(bill.value) || 0)))); };
+  const cash = h('input', { value: String(found.cash) });
+  const carry = h('input', { type: 'checkbox', style: 'width:auto' });
+  const carryRow = h('label', null, carry, ' รวมเงินเหลือเป็นรายรับรอบนี้');
+  const note = h('small');
+  const amount = h('input', { inputmode: 'decimal' });
+  const calc = () => Store.proposeBudget(found.income, toAmount(bill.value) || 0,
+    Number(cash.value.replace(/,/g, '')) || 0, carry.checked);
+  const sync = () => {
+    const x = calc();
+    carryRow.hidden = !x.free;
+    note.textContent = x.free ? `เงินเหลือหลังหักบิลบัตร ${baht(x.free)} บาท`
+      : x.shortfall ? `เงินเดิมไม่พอจ่ายบิล หักจากรายรับ ${baht(x.shortfall)} บาท` : 'ไม่มีเงินเหลือจากรอบก่อน';
+    amount.value = String(x.budget);
+  };
+  for (const el of [bill, cash, carry]) el.addEventListener('input', sync);
+  sync();
   return card('งบของรอบนี้',
     h('div', { className: 'row' }, 'รายรับที่จดในรอบนี้', h('b', null, baht(found.income))),
-    field('หัก บิลบัตรที่จ่ายจากเงินก้อนนี้ (ไม่มีใส่ 0)', bill),
+    field('บิลบัตรที่ต้องจ่ายรอบนี้ (ไม่มีใส่ 0)', bill),
+    field('เงินที่มีอยู่ก่อนรายรับรอบนี้ (ทุกกระเป๋าที่ไม่ใช่บัตร)', cash),
+    note, carryRow,
     field('งบที่เสนอ (แก้ได้)', amount),
     h('button', {
       onclick: () => {
         const value = toAmount(amount.value);
         if (!value) return alert('ใส่ยอดงบก่อน');
-        setBudget(value);
+        setBudget(value, carry.checked ? calc().free : 0);
         message = `ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`;
         render();
       },
@@ -292,11 +309,15 @@ function entryForm() {
   const wallet = select(state.wallets, old?.wallet || 'cash');
   const date = h('input', { type: 'date', value: old?.date || today() });
   const to = select(state.wallets, old?.to || 'cash');
+  const sources = ['เงินเดือน', 'เบี้ยประชุม', 'ค่าล่วงเวลา (โอที)', 'มีคนให้', 'อื่น ๆ'];
+  const source = select(sources.map((name) => ({ id: name, name })), old?.source || sources[0]);
+  const sourceField = field('ที่มาของรายรับ (ถ้าเลือกอื่น ๆ พิมพ์บอกช่องถัดไป)', source);
   const catField = field('หมวด', cat);
   const toField = field('ไปกระเป๋า', to);
   const walletField = field('กระเป๋า', wallet);
   const sync = () => {
     catField.hidden = type.value !== 'out';
+    sourceField.hidden = type.value !== 'in';
     toField.hidden = type.value !== 'move';
     walletField.firstChild.textContent = type.value === 'move' ? 'จากกระเป๋า' : 'กระเป๋า';
   };
@@ -340,6 +361,7 @@ function entryForm() {
     if (!value || !date.value) return alert('ใส่ยอดเงินและวันที่ก่อน');
     if (type.value === 'move' && wallet.value === to.value) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
     const t = { type: type.value, to: type.value === 'move' ? to.value : null, amount: value, cat: { in: 'income', move: 'move' }[type.value] || cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
+    if (t.type === 'in') { t.source = source.value; t.note ||= source.value; }
     if (t.note && t.type === 'out') state.shops[t.note] = { cat: t.cat };
     if (t.type === 'out' && plan.checked && !planBox.hidden) {
       const v = readPlan();
@@ -359,7 +381,7 @@ function entryForm() {
     go('home');
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
-    field('ประเภท', type), field('ยอดเงิน (บาท)', amount), field('รายการ', note), catField,
+    field('ประเภท', type), field('ยอดเงิน (บาท)', amount), sourceField, field('รายการ', note), catField,
     walletField, toField, field('วันที่', date), planBox,
     h('div', { className: 'row' }, h('button', { onclick: submit }, 'บันทึก'),
       old && h('button', {

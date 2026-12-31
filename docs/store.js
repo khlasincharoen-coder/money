@@ -96,9 +96,17 @@
     });
     const income = sum(state.tx.filter((t) => t.type === 'in' && t.date >= c.start && t.date <= c.end));
     // เตือนเฉพาะเมื่อจดรายรับของรอบนี้แล้ว
-    const overIncome = income > 0 && budget > income ? round(budget - income) : 0;
+    const usable = income + (state.budgetCarry || 0);
+    const overIncome = income > 0 && budget > usable ? round(budget - usable) : 0;
     const perDay = budget ? Math.floor(left / daysLeft) : null;
     return { ...c, perDay, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+  }
+
+  // เงินเดิมจ่ายบิลบัตรก่อน ขาดเท่าไรหักจากรายรับ เหลือเท่าไรรวมเข้างบได้ถ้าเลือก
+  function proposeBudget(income, bill, cash, carry) {
+    const shortfall = Math.max(0, round(bill - cash));
+    const free = Math.max(0, round(cash - bill));
+    return { shortfall, free, budget: Math.max(0, round(income - shortfall + (carry ? free : 0))) };
   }
 
   // เสนองบเมื่อจดรายรับแล้วแต่รอบนี้ยังไม่มีงบ = รายรับ ลบบิลบัตรที่ต้องจ่ายจากเงินก้อนนี้ (ทั้งที่จ่ายแล้วและยังค้าง)
@@ -112,7 +120,9 @@
       const c = cardStatus(state, w, today);
       if (c.due <= s.end) bill += c.remaining;
     }
-    return { start: s.start, income: s.income, bill: round(bill), budget: Math.max(0, round(s.income - bill)) };
+    const before = { tx: state.tx.filter((t) => t.date < s.start) };
+    const cash = round(state.wallets.filter((w) => !w.card).reduce((n, w) => n + balance(before, w), 0));
+    return { start: s.start, income: s.income, bill: round(bill), cash, ...proposeBudget(s.income, round(bill), cash, false) };
   }
 
   // งบที่แนะนำ: เฉลี่ยจากรอบที่จดครบ ไม่เกิน 3 รอบ ถ้ายังไม่มีใช้ข้อมูลอย่างน้อย 14 วันมาประมาณ ปัดขึ้นเป็นหลักร้อย
@@ -399,7 +409,7 @@
     return data;
   }
 
-  const api = { newState, budgetPlan, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

@@ -186,9 +186,16 @@ test('budget belongs to one cycle and is proposed from income minus the card bil
   assert.strictEqual(Store.summary(s, '2030-01-26').budget, 0);
   assert.strictEqual(Store.budgetPlan(s, '2030-01-26'), null);
   s.tx.push(tx('2030-01-10', 3000, { wallet: 'card' }), tx('2030-01-26', 10000, { type: 'in', cat: 'income', wallet: 'bank' }));
-  assert.deepStrictEqual(Store.budgetPlan(s, '2030-01-26'), { start: '2030-01-24', income: 10000, bill: 3000, budget: 7000 });
+  assert.deepStrictEqual(Store.budgetPlan(s, '2030-01-26'), { start: '2030-01-24', income: 10000, bill: 3000, cash: 0, shortfall: 3000, free: 0, budget: 7000 });
   s.tx.push(tx('2030-01-27', 3000, { type: 'move', wallet: 'bank', to: 'card', cat: undefined }));
   assert.strictEqual(Store.budgetPlan(s, '2030-01-28').bill, 3000);
   s.budgetCycle = '2030-01-24';
   assert.strictEqual(Store.summary(s, '2030-01-28').budget, 4000);
+});
+
+test('old money pays the card bill first and the rest is carried only when chosen', () => {
+  assert.deepStrictEqual(Store.proposeBudget(10000, 3000, 5000, false), { shortfall: 0, free: 2000, budget: 10000 });
+  assert.strictEqual(Store.proposeBudget(10000, 3000, 5000, true).budget, 12000);
+  assert.strictEqual(Store.proposeBudget(10000, 3000, 1000, true).budget, 8000);
+  assert.strictEqual(Store.proposeBudget(10000, 0, -4000, false).budget, 6000);
 });
