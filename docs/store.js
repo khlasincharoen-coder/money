@@ -88,8 +88,15 @@
     return added;
   }
 
-  const balance = (state, w) => round(w.opening + state.tx.filter((t) => t.wallet === w.id)
-    .reduce((total, t) => total + (t.type === 'in' ? t.amount : -t.amount), 0));
+  // รายการโอน (move) หักจากกระเป๋าต้นทางและเพิ่มให้กระเป๋าปลายทาง ไม่นับเป็นรายจ่าย
+  const balance = (state, w) => round(state.tx.reduce((total, t) => {
+    if (t.wallet === w.id) total += t.type === 'in' ? t.amount : -t.amount;
+    if (t.type === 'move' && t.to === w.id) total += t.amount;
+    return total;
+  }, w.opening));
+
+  // สลิปอาจซ้ำเมื่อมีรายจ่ายหรือรายการโอนที่ยอดและวันที่ตรงกันแล้ว
+  const isDuplicate = (state, amount, date) => state.tx.some((t) => t.type !== 'in' && t.date === date && t.amount === amount);
 
   const MONTHS = ['มค', 'กพ', 'มีค', 'เมย', 'พค', 'มิย', 'กค', 'สค', 'กย', 'ตค', 'พย', 'ธค'];
   // รับ 24/1/2573, 2030-01-24 หรือ 24 ม.ค. 2573 หลายวันคั่นด้วยอะไรก็ได้
@@ -126,7 +133,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, postRecurring, balance, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, cycle, summary, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

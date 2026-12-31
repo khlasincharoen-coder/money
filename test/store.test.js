@@ -51,3 +51,18 @@ test('restore rejects files that are not backups', () => {
   assert.deepStrictEqual(Store.restore(JSON.stringify(Store.newState())).version, 1);
   assert.throws(() => Store.restore('{"version":1}'));
 });
+
+test('a transfer moves money between wallets without counting as spending', () => {
+  const s = Store.newState();
+  s.tx.push(tx('2030-01-24', 500, { type: 'move', wallet: 'bank', to: 'cash', cat: 'move' }));
+  assert.strictEqual(Store.balance(s, s.wallets[0]), 500);
+  assert.strictEqual(Store.balance(s, s.wallets[1]), -500);
+  assert.strictEqual(Store.summary(s, '2030-01-24').spent, 0);
+});
+
+test('same amount and date is flagged as a possible duplicate', () => {
+  const s = Store.newState();
+  s.tx.push(tx('2030-01-24', 85));
+  assert.strictEqual(Store.isDuplicate(s, 85, '2030-01-24'), true);
+  assert.strictEqual(Store.isDuplicate(s, 85, '2030-01-25'), false);
+});
