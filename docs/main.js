@@ -82,9 +82,28 @@ function home() {
   return [
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
     card('จดด่วน', quick.length ? h('div', { className: 'chips' }, quick) : h('small', null, 'เพิ่มปุ่มได้ที่หน้าตั้งค่า')),
+    Store.insights(state, today()).ready && card(null, h('button', { className: 'soft', onclick: () => go('overview') }, 'สรุปรูปแบบการใช้ 30 วันพร้อมแล้ว')),
     message && card(null, h('div', { className: 'good' }, message)),
     card('ล่าสุด', txList(state.tx.slice(-8), 'ยังไม่มีรายการ')),
   ];
+}
+
+function insightCard() {
+  const found = Store.insights(state, today());
+  if (!found.ready) return card('รูปแบบการใช้ 30 วัน', h('small', null, `ยังเก็บข้อมูลอยู่: ${found.have} จาก 30 วัน`));
+  const tips = Store.advice(found);
+  const text = h('textarea', { rows: '8', readonly: '' });
+  text.value = Store.report(found);
+  const copy = h('button', {
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(text.value); copy.textContent = 'คัดลอกแล้ว'; }
+      catch (e) { text.select(); alert('คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง'); }
+    },
+  }, 'คัดลอกยอดสรุป');
+  return card('รูปแบบการใช้ 30 วัน',
+    tips.length ? h('ul', null, tips.map((t) => h('li', null, t))) : h('p', null, 'ยังไม่พบจุดที่น่าเตือนตามกฎที่ตั้งไว้'),
+    h('small', null, 'ถ้าอยากให้วิเคราะห์ลึกกว่านี้ ตรวจข้อความด้านล่างก่อน แล้วคัดลอกไปวางในแชตกับ Claude ข้อความไม่มีชื่อร้านหรือชื่อรายการ แต่มียอดเงินและชื่อหมวดของคุณ'),
+    text, h('div', { className: 'row' }, copy));
 }
 
 function overview() {
@@ -112,6 +131,7 @@ function overview() {
       h('div', { className: 'row' }, 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: s.budget && s.forecast > s.budget ? 'bad' : '' }, baht(s.forecast))),
       s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),
+    insightCard(),
     card('งบแต่ละหมวด', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
     card('ปฏิทิน',
       h('div', { className: 'row' }, h('button', { className: 'soft', onclick: move(-1) }, '‹'),

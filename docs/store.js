@@ -108,6 +108,66 @@
     return { ready: true, cycles: full.length, have, amounts };
   }
 
+  // สรุปรูปแบบการใช้ 30 วันล่าสุด ใช้ได้เมื่อจดรายจ่ายมาแล้วครบ 30 วัน
+  function insights(state, today) {
+    const all = state.tx.filter((t) => t.type === 'out' && t.date <= today);
+    const first = all.filter((t) => !t.recurring).map((t) => t.date).sort()[0];
+    const have = first ? daysBetween(first, today) + 1 : 0;
+    if (have < 30) return { ready: false, have };
+    const from = addDays(today, -29);
+    const out = all.filter((t) => t.date >= from);
+    const total = sum(out);
+    const share = (n) => (total ? Math.round((n / total) * 100) : 0);
+    const cats = state.cats.map((c) => {
+      const mine = out.filter((t) => t.cat === c.id);
+      return { id: c.id, name: c.name, total: sum(mine), count: mine.length, share: share(sum(mine)) };
+    }).filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
+    const small = out.filter((t) => !t.recurring && t.amount <= 100);
+    const weekdays = Array.from({ length: 7 }, () => ({ total: 0, days: 0 }));
+    for (let d = from; d <= today; d = addDays(d, 1)) weekdays[utc(d).getUTCDay()].days++;
+    for (const t of out.filter((x) => !x.recurring)) weekdays[utc(t.date).getUTCDay()].total += t.amount;
+    const daily = weekdays.map((w) => round(w.total / w.days));
+    const peak = daily.indexOf(Math.max(...daily));
+    const usual = weekdays.reduce((n, w) => n + w.total, 0) / 30;
+    const income = sum(state.tx.filter((t) => t.type === 'in' && t.date >= from && t.date <= today));
+    return {
+      ready: true, have, total, cats,
+      fixed: sum(out.filter((t) => t.recurring)),
+      recordedDays: new Set(out.map((t) => t.date)).size,
+      small: { count: small.length, total: sum(small) },
+      peak: { day: peak, average: daily[peak], ratio: usual ? round(daily[peak] / usual) : 0 },
+      spentOfIncome: income ? Math.round((total / income) * 100) : null,
+    };
+  }
+
+  const WEEKDAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  // คำแนะนำตามกฎตายตัว
+  function advice(found) {
+    const list = [];
+    const [top] = found.cats;
+    if (found.recordedDays < 20) list.push(`จดไว้เพียง ${found.recordedDays} จาก 30 วัน ผลสรุปอาจต่ำกว่าจริง`);
+    const other = found.cats.find((c) => c.id === 'other');
+    if (other && other.share >= 20) list.push(`หมวดอื่น ๆ มีถึง ${other.share}% ลองเพิ่มหมวดเพื่อให้เห็นว่าเงินไปไหน`);
+    if (top && top.id !== 'other' && top.share >= 30) list.push(`${top.name} ใช้มากที่สุด (${top.share}%) ถ้าลดลงหนึ่งในสิบ จะเหลือเพิ่มราว ${Math.round(top.total / 10).toLocaleString('th-TH')} บาทต่อเดือน`);
+    if (found.small.count >= 20) list.push(`รายจ่ายไม่เกิน 100 บาท มี ${found.small.count} ครั้ง รวม ${found.small.total.toLocaleString('th-TH')} บาท ลองดูว่าอันไหนตัดได้`);
+    if (found.peak.ratio >= 1.5) list.push(`วัน${WEEKDAYS[found.peak.day]}ใช้หนักกว่าวันเฉลี่ย ${found.peak.ratio} เท่า ลองตั้งใจก่อนถึงวันนั้น`);
+    if (found.spentOfIncome > 90) list.push(`ใช้ไป ${found.spentOfIncome}% ของรายรับ เหลือกันไว้น้อย`);
+    return list;
+  }
+
+  // ข้อความสำหรับส่งให้ผู้ช่วยวิเคราะห์: ไม่มีชื่อร้าน ชื่อรายการ หรือจำนวนรายรับ
+  function report(found) {
+    return [
+      'สรุปรายจ่าย 30 วันล่าสุด (บาท)',
+      `รวม ${found.total} ในนี้เป็นรายการเกิดซ้ำ ${found.fixed} จดไว้ ${found.recordedDays} วัน`,
+      ...found.cats.map((c) => `- ${c.name}: ${c.total} (${c.count} ครั้ง, ${c.share}%)`),
+      `รายจ่ายไม่เกิน 100 บาท: ${found.small.count} ครั้ง รวม ${found.small.total}`,
+      `วันที่ใช้หนักสุด: วัน${WEEKDAYS[found.peak.day]} เฉลี่ย ${found.peak.average}`,
+      found.spentOfIncome === null ? 'ไม่ได้จดรายรับ' : `ใช้ ${found.spentOfIncome}% ของรายรับ`,
+      'ช่วยวิเคราะห์ว่าผมควรปรับการใช้เงินและการใช้ชีวิตตรงไหน',
+    ].join('\n');
+  }
+
   function postRecurring(state, today) {
     let added = 0;
     for (const r of state.recurring) {
@@ -165,7 +225,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, suggestBudgets, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, cycle, summary, suggestBudgets, insights, advice, report, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

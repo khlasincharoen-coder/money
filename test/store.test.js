@@ -93,3 +93,16 @@ test('budget above recorded income is reported only when income exists', () => {
   s.tx.push(tx('2030-01-24', 400, { type: 'in', cat: 'income' }));
   assert.strictEqual(Store.summary(s, '2030-01-25').overIncome, 100);
 });
+
+test('spending pattern appears after 30 days and its report has no shop names', () => {
+  const s = Store.newState();
+  s.tx.push(tx('2030-01-01', 50, { note: 'ร้านลับ' }));
+  assert.strictEqual(Store.insights(s, '2030-01-29').ready, false);
+  s.tx.push(tx('2030-01-30', 950, { cat: 'other' }));
+  const found = Store.insights(s, '2030-01-30');
+  assert.strictEqual(found.total, 1000);
+  assert.deepStrictEqual(found.small, { count: 1, total: 50 });
+  assert.strictEqual(found.spentOfIncome, null);
+  assert.ok(Store.advice(found).some((t) => t.includes('อื่น ๆ')));
+  assert.ok(!Store.report(found).includes('ร้านลับ'));
+});
