@@ -292,7 +292,7 @@ function wallets() {
     card('รวมทุกกระเป๋า', h('div', { className: 'big' }, baht(Store.round(total)))),
     ...state.wallets.map((w) => card(w.name,
       h('div', { className: 'big' }, baht(Store.balance(state, w))),
-      field('ยอดตั้งต้น', h('input', { inputmode: 'decimal', value: String(w.opening), onchange: (e) => { w.opening = Number(e.target.value.replace(/,/g, '')) || 0; save(); render(); } })),
+      field('ยอดตั้งต้น (ถ้าเป็นหนี้ ใส่เครื่องหมายลบนำหน้า)', h('input', { value: String(w.opening), onchange: (e) => { w.opening = Number(e.target.value.replace(/,/g, '')) || 0; save(); render(); } })),
       !['cash', 'bank'].includes(w.id) && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
         className: 'soft', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
       }, 'ลบกระเป๋า'))),
