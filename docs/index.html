@@ -38,7 +38,7 @@
 </section>
 
 <section>
-  <h2>ทดลองที่ 3: อ่านรูปสลิป</h2>
+  <h2>ทดลองที่ 3: อ่านรูปสลิป (ตัวอ่านทั่วไป)</h2>
   <p><b>เพื่อ:</b> ดูว่าแอปอ่านสลิปจริงได้แม่นพอไหม<br><b>ผ่านเมื่อ:</b> ลอง 5 ใบ ยอดถูกอย่างน้อย 4 ใบ และใบหลัง ๆ ใช้ไม่เกิน 15 วินาที</p>
   <small>รูปถูกอ่านในเครื่องนี้ ไม่ส่งออกไปไหน ครั้งแรกอาจใช้เวลานาน</small><br>
   <label class="pick">เลือกรูปสลิป<input type="file" accept="image/*" id="slip" hidden></label>
@@ -52,6 +52,15 @@
   <small>เปิดรูปสลิปในแอปรูปภาพ กดค้างที่ข้อความ คัดลอก แล้ววางที่นี่</small>
   <textarea id="pasted" rows="4"></textarea>
   <output id="pastedOut"></output>
+</section>
+
+<section>
+  <h2>ทดลองที่ 5: อ่านรูปสลิปด้วยโมเดลภาษาไทย</h2>
+  <p><b>เพื่อ:</b> เทียบกับข้อ 3 ว่าตัวไหนอ่านสลิปจริงได้ดีกว่า<br><b>ผ่านเมื่อ:</b> สลิป 5 ใบเดิม ยอดถูกอย่างน้อย 4 ใบ และใบหลัง ๆ ใช้ไม่เกิน 15 วินาที</p>
+  <small>ใช้ภาพหน้าจอหรือภาพสลิปที่ตั้งตรง รูปถูกอ่านในเครื่องนี้ ครั้งแรกโหลดประมาณ 20 เมกะไบต์</small><br>
+  <label class="pick">เลือกรูปสลิป<input type="file" accept="image/*" id="slip2" hidden></label>
+  <output id="slip2Out"></output>
+  <details><summary>ดูข้อความที่อ่านได้</summary><pre id="slip2Raw"></pre></details>
 </section>
 
 <script src="parse.js"></script>
