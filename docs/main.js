@@ -20,11 +20,13 @@ let day = today();
 let drafts = [];
 let reading = '';
 let proposal = null;
-let message = '';
+let editFrom = 'home';
+// วันที่สำรองข้อมูลล่าสุด เก็บแยกจากข้อมูลหลัก รูปแบบข้อมูลเดิมจึงไม่เปลี่ยน
+const BACKUP_KEY = 'money-last-backup';
 
 function save() {
-  if (loadError) return alert('อ่านข้อมูลเดิมไม่ได้ จึงยังไม่บันทึกทับ กรุณากู้จากไฟล์สำรองในหน้าตั้งค่า');
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { alert('บันทึกไม่สำเร็จ: ' + e.message); }
+  if (loadError) return toast('อ่านข้อมูลเดิมไม่ได้ จึงยังไม่บันทึกทับ กรุณากู้จากไฟล์สำรองในหน้าตั้งค่า', { bad: true });
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message, { bad: true }); }
 }
 
 // สร้างองค์ประกอบโดยใส่ข้อความเป็นข้อความล้วนเสมอ
@@ -37,6 +39,39 @@ function h(tag, props, ...children) {
   el.append(...children.flat().filter((c) => c !== null && c !== false && c !== undefined));
   return el;
 }
+
+// แถบแจ้งผลด้านล่างจอ แทนหน้าต่างเด้ง มีปุ่มเลิกทำเมื่อส่ง undo มา
+let toastTimer;
+function hideToast() { const el = document.getElementById('toast'); if (el) el.hidden = true; }
+function toast(text, { undo, bad } = {}) {
+  let el = document.getElementById('toast');
+  if (!el) { el = h('div', { id: 'toast', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
+  clearTimeout(toastTimer);
+  el.className = bad ? 'bad' : '';
+  el.replaceChildren(h('span', null, text),
+    undo ? h('button', { type: 'button', onclick: () => { hideToast(); undo(); } }, 'เลิกทำ') : null);
+  el.hidden = false;
+  toastTimer = setTimeout(hideToast, bad ? 6000 : 4000);
+}
+
+// แสดงข้อความผิดพลาดใต้ช่องที่ต้องแก้ พร้อมขอบแดง แล้วพาไปที่ช่องนั้น
+function showError(control, text) {
+  const host = control.closest('label') || control.parentElement;
+  host.querySelector(':scope > .err')?.remove();
+  host.append(h('div', { className: 'err', role: 'alert' }, text));
+  control.classList.add('invalid');
+  const clear = () => { control.classList.remove('invalid'); host.querySelector(':scope > .err')?.remove(); };
+  control.addEventListener('input', clear, { once: true });
+  control.addEventListener('change', clear, { once: true });
+  control.scrollIntoView?.({ block: 'center' });
+  control.focus?.();
+}
+
+const bahtU = (n) => `${baht(n)} บาท`;
+const bigMoney = (n, cls = '') => h('div', { className: 'big ' + cls }, baht(n), h('span', { className: 'unit' }, 'บาท'));
+const daysSince = (date) => Math.round((new Date(today() + 'T00:00:00') - new Date(date + 'T00:00:00')) / 864e5);
+// ปุ่มเลือกไฟล์ที่เป็นภาษาไทย แทนปุ่มเดิมของเบราว์เซอร์ที่ขึ้นภาษาอังกฤษ
+const filePicker = (text, input) => h('label', { className: 'pick' }, text, input);
 // แป้นตัวเลขของไอโฟนไม่มีเครื่องหมายลบ จึงมีปุ่มสลับให้
 const signed = (input) => {
   input.setAttribute('inputmode', 'decimal');
@@ -68,15 +103,19 @@ const walletName = (id) => state.wallets.find((w) => w.id === id)?.name || '-';
 const toAmount = (v) => { const n = Store.round(Number(String(v).replace(/,/g, ''))); return Number.isFinite(n) && n > 0 ? n : null; };
 
 function addTx(t) {
-  state.tx.push({ id: Store.newId(), ...t });
+  const added = { id: Store.newId(), ...t };
+  state.tx.push(added);
   save();
+  return added;
 }
+// เลิกทำการเพิ่มรายการ
+const undoAdd = (added) => () => { state.tx = state.tx.filter((x) => x !== added); save(); render(); };
 
 function txList(list, empty) {
   if (!list.length) return h('small', null, empty);
   return [...list].sort((a, b) => b.date.localeCompare(a.date)).map((t) => h('div', { className: 'row' },
     h('div', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} · ${t.type === 'move' ? `${catName(t.cat)} จาก ${walletName(t.wallet)} ไป ${walletName(t.to)}` : catName(t.cat)}`)),
-    h('button', { className: 'soft', onclick: () => { editing = t.id; tab = 'add'; render(); } },
+    h('button', { className: 'soft', onclick: () => { editFrom = tab; editing = t.id; go('add'); } },
       `${{ in: '+', out: '−', move: '⇄ ' }[t.type]}${baht(t.amount)}`)));
 }
 
@@ -86,7 +125,7 @@ const overText = (s) => s.overIncome
 const SURVIVAL_TEXT = {
   late: 'เลยวันครบกำหนดบัตรแล้วและยังมียอดค้างในแอป ถ้ายังไม่จ่ายให้จ่ายทันที ถ้าจ่ายแล้วให้จดเป็นรายการโอนเข้าบัตร',
   debt: 'เงินที่มีไม่พอจ่ายบิลบัตรเต็มยอด หยุดรูดบัตรก่อน',
-  short: 'จ่ายบิลบัตรแล้ว เงินจะไม่พอรายการประจำก่อนเงินออก ควรงดรายจ่ายที่เลื่อนได้',
+  short: 'จ่ายบิลบัตรแล้ว เงินจะไม่พอรายการประจำก่อนวันเงินเดือนเข้า ควรงดรายจ่ายที่เลื่อนได้',
   next: 'ยอดรูดที่จองเงินเดือนรอบหน้าไว้ สูงกว่ารายรับที่จดรอบนี้ หยุดรูดบัตรก่อน',
   budget: 'เงินจริงมีน้อยกว่างบที่เหลือ ให้ยึดตัวเลขในแผงนี้แทนงบ',
   ok: 'จ่ายบิลรอบนี้ได้เต็มยอด ถ้าใช้ไม่เกินตัวเลขนี้',
@@ -94,11 +133,12 @@ const SURVIVAL_TEXT = {
 
 function survivalCard() {
   const v = Store.survival(state, today());
-  if (!v.ready) return card('อยู่รอดถึงเงินออก', h('small', null, 'ใส่ยอดจริงของเงินสด บัญชี และบัตรเครดิต (ใส่ติดลบ) ที่หน้ากระเป๋าก่อน'));
-  const line = (label, value) => h('div', { className: 'row' }, label, h('b', null, baht(value)));
-  return card('อยู่รอดถึงเงินออก',
+  if (!v.ready) return card('อยู่รอดถึงวันเงินเดือนเข้า', h('small', null, 'ใส่ยอดจริงของเงินสด บัญชี และบัตรเครดิต (ใส่ติดลบ) ที่หน้ากระเป๋าก่อน'),
+    h('button', { className: 'soft', onclick: () => go('wallets', 'wallet-first') }, 'ไปใส่ยอดในกระเป๋า'));
+  const line = (label, value) => h('div', { className: 'row' }, label, h('b', null, bahtU(value)));
+  return card('อยู่รอดถึงวันเงินเดือนเข้า',
     line('เงินที่มี', v.money),
-    line(v.due ? `หักบิลบัตร (จ่ายภายใน ${thai(v.due)})` : 'หักบิลบัตรที่ต้องจ่ายก่อนเงินออก', v.bill),
+    line(v.due ? `หักบิลบัตร (จ่ายภายใน ${thai(v.due)})` : 'หักบิลบัตรที่ต้องจ่ายก่อนวันเงินเดือนเข้า', v.bill),
     line('หักรายการประจำที่จะถึง', v.upcoming),
     v.cardFixed ? line('หักรายการประจำบนบัตรของรอบนี้', v.cardFixed) : null, line('เงินจริงที่เหลือ', v.real),
     v.real > 0 ? h('p', null, `ใช้ได้เฉลี่ยวันละ ${baht(v.perDay)} บาท อีก ${v.daysLeft} วัน`) : null,
@@ -119,7 +159,9 @@ function cardSettings(w) {
       className: 'soft',
       onclick: () => {
         const [c, d] = [Number(close.value), Number(due.value)];
-        if (![c, d].every((n) => Number.isInteger(n) && n >= 1 && n <= 31)) return alert('ใส่วันที่ 1 ถึง 31 ทั้งสองช่อง');
+        const okDay = (n) => Number.isInteger(n) && n >= 1 && n <= 31;
+        if (!okDay(c)) return showError(close, 'ใส่วันที่ 1 ถึง 31');
+        if (!okDay(d)) return showError(due, 'ใส่วันที่ 1 ถึง 31');
         w.card = { ...w.card, close: c, due: d };
         save();
         render();
@@ -147,7 +189,7 @@ function cardSettings(w) {
     h('button', {
       onclick: () => {
         const value = Store.round(Number(amount.value.replace(/,/g, '')));
-        if (!Number.isFinite(value) || value < 0 || !amount.value.trim()) return alert('ใส่ยอดตามใบแจ้งหนี้');
+        if (!Number.isFinite(value) || value < 0 || !amount.value.trim()) return showError(amount, 'ใส่ยอดตามใบแจ้งหนี้');
         w.card.bill = { close: status.closed, amount: value };
         save();
         render();
@@ -175,9 +217,9 @@ function budgetEditor(current) {
     h('button', {
       onclick: () => {
         const value = toAmount(amount.value);
-        if (!value) return alert('ใส่ยอดงบก่อน');
+        if (!value) return showError(amount, 'ใส่ยอดงบก่อน');
         editBudget(value);
-        message = `ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`;
+        toast(`ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`);
         render();
       },
     }, 'บันทึกงบ'));
@@ -212,12 +254,38 @@ function budgetCard() {
     h('button', {
       onclick: () => {
         const value = toAmount(amount.value);
-        if (!value) return alert('ใส่ยอดงบก่อน');
+        if (!value) return showError(amount, 'ใส่ยอดงบก่อน');
         setBudget(value, carry.checked ? calc().free : 0);
-        message = `ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`;
+        toast(`ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`);
         render();
       },
     }, 'ยืนยันงบ'));
+}
+
+// ขั้นเริ่มใช้ แสดงจนกว่าจะทำครบ แต่ละขั้นมีปุ่มพาไปที่ช่องนั้น
+function startCard() {
+  const steps = [
+    { done: state.paydays.length > 0, text: 'ใส่วันเงินเดือนเข้า', tab: 'settings', target: 'paydays' },
+    { done: state.wallets.some((w) => w.opening !== 0), text: 'ใส่ยอดเงินในกระเป๋า', tab: 'wallets', target: 'wallet-first' },
+    { done: state.tx.length > 0, text: 'จดรายการแรก', tab: 'add', target: 'entry-amount' },
+  ];
+  const left = steps.filter((x) => !x.done).length;
+  if (!left) return null;
+  return card(`เริ่มใช้ ${steps.length} ขั้น (เหลือ ${left})`,
+    h('ol', { className: 'steps' }, steps.map((x, i) => h('li', null,
+      h('span', { className: x.done ? 'done' : '' }, `${i + 1}. ${x.text}`),
+      x.done ? h('span', { className: 'good' }, 'เสร็จแล้ว') : h('button', { onclick: () => go(x.tab, x.target) }, 'ไปทำ')))));
+}
+
+// เตือนเมื่อไม่ได้สำรองข้อมูลเกิน 7 วัน
+function backupReminder() {
+  if (!state.tx.length) return null;
+  const last = localStorage.getItem(BACKUP_KEY);
+  const days = last ? daysSince(last) : null;
+  if (days !== null && days <= 7) return null;
+  return card('ควรสำรองข้อมูล',
+    h('div', { className: 'bad' }, days === null ? 'ยังไม่เคยสำรองข้อมูล ข้อมูลอยู่ในเครื่องนี้เท่านั้น' : `สำรองครั้งล่าสุดเมื่อ ${days} วันก่อน`),
+    h('div', { className: 'row' }, h('button', { onclick: backup }, 'สำรองตอนนี้')));
 }
 
 function home() {
@@ -225,25 +293,27 @@ function home() {
   const quick = state.quick.map((q) => h('button', {
     className: 'soft',
     onclick: () => {
-      addTx({ date: today(), amount: q.amount, type: 'out', cat: q.cat, wallet: q.wallet, note: q.name });
-      message = `จด ${q.name} ${baht(q.amount)} บาทแล้ว (แตะยอดในรายการล่าสุดเพื่อแก้หรือลบ)`;
+      const added = addTx({ date: today(), amount: q.amount, type: 'out', cat: q.cat, wallet: q.wallet, note: q.name });
+      toast(`จด ${q.name} ${baht(q.amount)} บาทแล้ว`, { undo: undoAdd(added) });
       render();
     },
   }, `${q.name} ${baht(q.amount)}`));
   const head = s.todayLeft === null
     ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), budgetEditor(0)]
-    : [h('div', null, 'วันนี้ใช้ได้อีก'), h('div', { className: 'big ' + (s.todayLeft < 0 ? 'bad' : 'good') }, baht(s.todayLeft) + ' บาท'),
+    : [h('div', null, 'วันนี้ใช้ได้อีก'), bigMoney(s.todayLeft, s.todayLeft < 0 ? 'bad' : 'good'),
       h('div', null, `เฉลี่ยจากงบ ใช้ได้วันละ ${baht(s.perDay)} บาท ถึง ${thai(s.end)}`),
       h('small', null, `เหลือ ${baht(s.left)} บาท สำหรับ ${s.daysLeft} วัน` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : '')),
       budgetEditor(s.budget)];
-  const note = { none: 'ยังไม่ได้ใส่วันเงินออก จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินออกครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินออกแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
+  const note = { none: 'ยังไม่ได้ใส่วันเงินเดือนเข้า จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินเดือนเข้าครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินเดือนเข้าแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
+    startCard(),
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
     budgetCard(),
     survivalCard(),
-    card('จดด่วน', quick.length ? h('div', { className: 'chips' }, quick) : h('small', null, 'เพิ่มปุ่มได้ที่หน้าตั้งค่า')),
+    card('จดด่วน', quick.length ? h('div', { className: 'chips' }, quick)
+      : [h('small', null, 'ปุ่มจดรายการที่ซื้อบ่อยในแตะเดียว'), h('button', { className: 'soft', onclick: () => go('settings', 'quick-name') }, 'ตั้งปุ่มจดด่วน')]),
     Store.insights(state, today()).ready && card(null, h('button', { className: 'soft', onclick: () => go('overview') }, 'สรุปรูปแบบการใช้ 30 วันพร้อมแล้ว')),
-    message && card(null, h('div', { className: 'good' }, message)),
+    backupReminder(),
     card('ล่าสุด', txList(state.tx.slice(-8), 'ยังไม่มีรายการ')),
   ];
 }
@@ -257,7 +327,7 @@ function insightCard() {
   const copy = h('button', {
     onclick: async () => {
       try { await navigator.clipboard.writeText(text.value); copy.textContent = 'คัดลอกแล้ว'; }
-      catch (e) { text.select(); alert('คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง'); }
+      catch (e) { text.select(); toast('คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง', { bad: true }); }
     },
   }, 'คัดลอกยอดสรุป');
   return card('รูปแบบการใช้ 30 วัน',
@@ -312,7 +382,7 @@ function overview() {
   const now = today();
   const s = Store.summary(state, now);
   const cats = s.cats.filter((c) => c.used).sort((a, b) => b.used - a.used)
-    .map((c) => h('div', { className: 'row' }, h('span', null, c.name), h('span', null, baht(c.used))));
+    .map((c) => h('div', { className: 'row' }, h('span', null, c.name), h('span', null, bahtU(c.used))));
   const [y, m] = month.split('-').map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -321,25 +391,25 @@ function overview() {
     const date = `${month}-${String(i).padStart(2, '0')}`;
     const total = state.tx.filter((t) => t.date === date && t.type === 'out').reduce((a, t) => a + t.amount, 0);
     cells.push(h('button', { className: 'soft' + (date === day ? ' on' : ''), onclick: () => { day = date; render(); } },
-      String(i), h('small', null, total ? baht(Math.round(total)) : state.paydays.includes(date) ? 'เงินออก' : ' ')));
+      String(i), h('small', null, total ? baht(Math.round(total)) : state.paydays.includes(date) ? 'เงินเข้า' : ' ')));
   }
   const move = (n) => () => { month = Store.addMonth(month + '-01', n).slice(0, 7); day = month + '-01'; render(); };
   return [
     card('รอบนี้',
-      h('div', { className: 'row' }, 'ใช้ไปแล้ว', h('b', null, baht(s.spent))),
-      h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, baht(s.budget))),
+      h('div', { className: 'row' }, 'ใช้ไปแล้ว', h('b', null, bahtU(s.spent))),
+      h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, bahtU(s.budget))),
       s.budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
-      h('div', { className: 'row' }, 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: s.budget && s.forecast > s.budget ? 'bad' : '' }, baht(s.forecast))),
-      s.budget ? h('div', { className: 'row' }, `เฉลี่ยใช้ได้วันละ (ถึง ${thai(s.end)})`, h('b', { className: s.perDay < 0 ? 'bad' : '' }, baht(s.perDay))) : null,
+      h('div', { className: 'row' }, 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: s.budget && s.forecast > s.budget ? 'bad' : '' }, bahtU(s.forecast))),
+      s.budget ? h('div', { className: 'row' }, `เฉลี่ยใช้ได้วันละ (ถึง ${thai(s.end)})`, h('b', { className: s.perDay < 0 ? 'bad' : '' }, bahtU(s.perDay))) : null,
       s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),
     plannerCard(),
     insightCard(),
     card('ใช้ไปกับอะไร', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
     card('ปฏิทิน',
-      h('div', { className: 'row' }, h('button', { className: 'soft', onclick: move(-1) }, '‹'),
+      h('div', { className: 'row' }, h('button', { className: 'soft', 'aria-label': 'เดือนก่อน', onclick: move(-1) }, '‹'),
         h('b', null, new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })),
-        h('button', { className: 'soft', onclick: move(1) }, '›')),
+        h('button', { className: 'soft', 'aria-label': 'เดือนถัดไป', onclick: move(1) }, '›')),
       h('div', { className: 'cal' }, ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((d) => h('small', null, d)), cells),
       h('h2', null, thai(day)), txList(state.tx.filter((t) => t.date === day), 'ไม่มีรายการ')),
   ];
@@ -348,14 +418,17 @@ function overview() {
 function entryForm() {
   const old = state.tx.find((t) => t.id === editing);
   const type = select([{ id: 'out', name: 'รายจ่าย' }, { id: 'in', name: 'รายรับ' }, ...MOVES], (old?.type === 'move' ? (isMove(old.cat) ? old.cat : 'move') : old?.type) || 'out');
-  const amount = h('input', { inputmode: 'decimal', placeholder: '0', value: old ? String(old.amount) : '' });
+  const amount = h('input', { id: 'entry-amount', inputmode: 'decimal', placeholder: '0', value: old ? String(old.amount) : '' });
   const cat = select(state.cats, old?.cat || 'other');
+  // หมวดที่ผู้ใช้เลือกเองแล้ว แอปจะไม่เดาทับ
+  let catTouched = Boolean(old);
+  cat.addEventListener('change', () => { catTouched = true; });
   const note = h('input', {
     placeholder: 'เช่น ข้าวมันไก่ หรือชื่อร้าน', value: old?.note || '',
     onchange: () => {
       const known = state.shops[note.value.trim()];
       const guess = known?.cat || state.cats.find((c) => c.name === Parse.parseSpoken(note.value).category)?.id;
-      if (guess && !old) cat.value = guess;
+      if (guess && guess !== 'other' && !catTouched) cat.value = guess;
     },
   });
   const wallet = select(state.wallets, old?.wallet || 'cash');
@@ -367,18 +440,7 @@ function entryForm() {
   const catField = field('หมวด', cat);
   const toField = field('ไปกระเป๋า', to);
   const walletField = field('กระเป๋า', wallet);
-  const sync = () => {
-    catField.hidden = type.value !== 'out';
-    sourceField.hidden = type.value !== 'in';
-    toField.hidden = !isMove(type.value);
-    walletField.firstChild.textContent = isMove(type.value) ? 'จากกระเป๋า' : 'กระเป๋า';
-  };
-  type.onchange = () => {
-    if (isMove(type.value) && !old) { wallet.value = 'bank'; to.value = moveTarget(type.value) || 'cash'; }
-    sync();
-  };
-  sync();
-  const plan = h('input', { type: 'checkbox', style: 'width:auto' });
+  const plan = h('input', { type: 'checkbox' });
   const months = h('input', { inputmode: 'numeric', placeholder: 'เช่น 10' });
   const rate = h('input', { inputmode: 'decimal', value: '0' });
   const number = h('input', { inputmode: 'numeric', value: '1' });
@@ -387,6 +449,23 @@ function entryForm() {
   const planFields = h('div', null, field('จำนวนเดือนทั้งหมด', months), field('ดอกเบี้ยต่อเดือน (%) ถ้าไม่มีใส่ 0', rate),
     field('งวดถัดไปคืองวดที่', number), field('วันที่งวดนั้นขึ้นในใบแจ้งหนี้', billed), preview);
   const planBox = h('div', null, h('label', null, plan, old ? ' เปลี่ยนรายการนี้เป็นผ่อนชำระ (แทนการจ่ายเต็ม)' : ' ผ่อนชำระ (ยอดเงินด้านบนคือราคาเต็ม)'), planFields);
+  // ช่องที่ใช้ไม่บ่อยพับไว้ หัวข้อบอกค่าที่ตั้งอยู่
+  const moreText = h('small');
+  const more = h('details', { className: 'more' }, h('summary', null, 'เพิ่มเติม', moreText), walletField, toField, field('วันที่', date), planBox);
+  const sync = () => {
+    catField.hidden = type.value !== 'out';
+    sourceField.hidden = type.value !== 'in';
+    toField.hidden = !isMove(type.value);
+    walletField.firstChild.textContent = isMove(type.value) ? 'จากกระเป๋า' : 'กระเป๋า';
+    if (isMove(type.value)) more.open = true;
+    const when = date.value === today() ? 'วันนี้' : date.value ? thai(date.value) : 'ยังไม่ใส่วันที่';
+    moreText.textContent = [isMove(type.value) ? `${walletName(wallet.value)} ไป ${walletName(to.value)}` : walletName(wallet.value), when, plan.checked && !planBox.hidden ? 'ผ่อน' : null].filter(Boolean).join(' · ');
+  };
+  type.onchange = () => {
+    if (isMove(type.value) && !old) { wallet.value = 'bank'; to.value = moveTarget(type.value) || 'cash'; }
+    sync();
+  };
+  for (const el of [wallet, to, date, plan]) el.addEventListener('change', sync);
   const isCard = () => Boolean(state.wallets.find((w) => w.id === wallet.value)?.card);
   const readPlan = () => {
     const price = toAmount(amount.value);
@@ -408,40 +487,60 @@ function entryForm() {
   type.addEventListener('change', showPlan);
   wallet.addEventListener('change', showPlan);
   showPlan();
+  sync();
+  const back = () => { editing = null; go(editFrom); };
   const submit = () => {
     const value = toAmount(amount.value);
-    if (!value || !date.value) return alert('ใส่ยอดเงินและวันที่ก่อน');
+    if (!value) return showError(amount, 'ใส่ยอดเงินมากกว่า 0');
+    if (!date.value) { more.open = true; return showError(date, 'ใส่วันที่'); }
     const move = isMove(type.value);
-    if (move && wallet.value === to.value) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
-    if (type.value === 'paycard' && !state.wallets.some((w) => w.id === to.value && (w.card || w.kind === 'card'))) return alert('เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
+    if (move && wallet.value === to.value) return showError(to, 'เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
+    if (type.value === 'paycard' && !state.wallets.some((w) => w.id === to.value && (w.card || w.kind === 'card'))) return showError(to, 'เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
     const t = { type: move ? 'move' : type.value, to: move ? to.value : null, amount: value, cat: move ? type.value : type.value === 'in' ? 'income' : cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
     if (t.type === 'in') { t.source = source.value; t.note ||= source.value; }
-    if (t.note && t.type === 'out') state.shops[t.note] = { cat: t.cat };
     if (t.type === 'out' && plan.checked && !planBox.hidden) {
       const v = readPlan();
-      if (!v) return alert('ใส่จำนวนเดือน งวด และอัตราดอกเบี้ยให้ถูกต้อง');
-      if (!state.wallets.find((w) => w.id === t.wallet)?.card) return alert('ผ่อนชำระต้องเลือกกระเป๋าบัตรเครดิตที่บันทึกรอบบัตรแล้ว');
+      if (!v) { more.open = true; return showError(months, 'ใส่จำนวนเดือน งวด และอัตราดอกเบี้ยให้ถูกต้อง'); }
+      if (!state.wallets.find((w) => w.id === t.wallet)?.card) { more.open = true; return showError(wallet, 'ผ่อนชำระต้องเลือกกระเป๋าบัตรเครดิตที่บันทึกรอบบัตรแล้ว'); }
+      if (t.note) state.shops[t.note] = { cat: t.cat };
       const x = Store.installment(v.price, v.months, v.rate);
       if (old) state.tx = state.tx.filter((x) => x !== old);
       state.recurring.push({ id: Store.newId(), name: t.note || catName(t.cat), type: 'out', cat: t.cat, wallet: t.wallet, ...v, amount: x.amount, next: billed.value, day: Number(billed.value.slice(8)) });
       Store.postRecurring(state, today());
       save();
-      message = `ตั้งผ่อน ${v.months} เดือนแล้ว เดือนละ ${baht(x.amount)} บาท`;
+      toast(`ตั้งผ่อน ${v.months} เดือนแล้ว เดือนละ ${baht(x.amount)} บาท`);
+      editing = null;
       return go('home');
     }
-    if (old) { Object.assign(old, t); save(); } else addTx(t);
-    message = `บันทึก ${baht(value)} บาทแล้ว`;
-    editing = null;
-    go('home');
+    if (t.note && t.type === 'out') state.shops[t.note] = { cat: t.cat };
+    if (old) {
+      // แก้รายการเดิม เก็บของเดิมไว้ให้เลิกทำได้
+      const before = { ...old };
+      Object.assign(old, t);
+      save();
+      toast(`แก้รายการแล้ว ${baht(value)} บาท`, { undo: () => { state.tx[state.tx.indexOf(old)] = before; save(); render(); } });
+      return back();
+    }
+    // จดใหม่ อยู่หน้าเดิม ล้างฟอร์มพร้อมจดรายการถัดไป
+    const added = addTx(t);
+    toast(`บันทึก ${baht(value)} บาทแล้ว`, { undo: undoAdd(added) });
+    go('add', 'entry-amount');
+  };
+  const remove = () => {
+    if (!confirm('ลบรายการนี้?')) return;
+    const i = state.tx.indexOf(old);
+    state.tx.splice(i, 1);
+    save();
+    toast('ลบรายการแล้ว', { undo: () => { state.tx.splice(Math.min(i, state.tx.length), 0, old); save(); render(); } });
+    back();
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
     field('ประเภท', type), field('ยอดเงิน (บาท)', amount), sourceField, field('รายการ', note), catField,
-    walletField, toField, field('วันที่', date), planBox,
-    h('div', { className: 'row' }, h('button', { onclick: submit }, 'บันทึก'),
-      old && h('button', {
-        className: 'soft',
-        onclick: () => { if (confirm('ลบรายการนี้?')) { state.tx = state.tx.filter((t) => t !== old); save(); editing = null; go('home'); } },
-      }, 'ลบ')));
+    more,
+    h('div', { className: 'row save-bar' },
+      h('button', { onclick: submit }, 'บันทึก'),
+      old && h('button', { className: 'soft', type: 'button', onclick: back }, 'ยกเลิก'),
+      old && h('button', { className: 'danger', type: 'button', onclick: remove }, 'ลบ')));
 }
 
 async function readSlips(files) {
@@ -488,7 +587,10 @@ function slipCard(draft) {
     toField.hidden = !isMove(draft.type);
   };
   const bind = (key, el) => { el.oninput = () => { draft[key] = el.value; sync(); }; return el; };
-  catField.append(field('ใช้กับอะไร', bind('cat', select([{ id: '', name: 'เลือกก่อนบันทึก' }, ...state.cats], draft.cat))));
+  const catSelect = bind('cat', select([{ id: '', name: 'เลือกก่อนบันทึก' }, ...state.cats], draft.cat));
+  catField.append(field('ใช้กับอะไร', catSelect));
+  const amountInput = bind('amount', h('input', { inputmode: 'decimal', value: draft.amount }));
+  const dateInput = bind('date', h('input', { type: 'date', value: draft.date }));
   const target = select(state.wallets, draft.to);
   toField.append(field('ไปกระเป๋า', bind('to', target)));
   const typeSelect = bind('type', select([{ id: 'out', name: 'รายจ่าย' }, ...MOVES], draft.type));
@@ -499,8 +601,8 @@ function slipCard(draft) {
     draft.warn && h('div', { className: 'bad' }, draft.warn),
     dup,
     field('ประเภท', typeSelect),
-    field('ยอดเงิน (ตรวจกับภาพ)', bind('amount', h('input', { inputmode: 'decimal', value: draft.amount }))),
-    field('วันที่', bind('date', h('input', { type: 'date', value: draft.date }))),
+    field('ยอดเงิน (ตรวจกับภาพ)', amountInput),
+    field('วันที่', dateInput),
     field('รายการ', bind('note', h('input', { value: draft.note }))),
     catField,
     field('จากกระเป๋า', bind('wallet', select(state.wallets, draft.wallet))),
@@ -509,12 +611,13 @@ function slipCard(draft) {
       h('button', {
         onclick: () => {
           const value = toAmount(draft.amount);
-          if (!value || !draft.date) return alert('ใส่ยอดเงินและวันที่ก่อน');
+          if (!value) return showError(amountInput, 'ใส่ยอดเงินมากกว่า 0');
+          if (!draft.date) return showError(dateInput, 'ใส่วันที่');
           const note = draft.note.trim();
           const move = isMove(draft.type);
-          if (draft.type === 'paycard' && !state.wallets.some((w) => w.id === draft.to && (w.card || w.kind === 'card'))) return alert('เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
-          if (!move && !draft.cat) return alert('เลือกว่าใช้กับอะไรก่อนบันทึก');
-          if (move && draft.wallet === draft.to) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
+          if (draft.type === 'paycard' && !state.wallets.some((w) => w.id === draft.to && (w.card || w.kind === 'card'))) return showError(target, 'เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
+          if (!move && !draft.cat) return showError(catSelect, 'เลือกว่าใช้กับอะไรก่อนบันทึก');
+          if (move && draft.wallet === draft.to) return showError(target, 'เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
           if (Store.isDuplicate(state, value, draft.date) && !confirm('มีรายการยอดและวันที่นี้แล้ว บันทึกซ้ำหรือไม่')) return;
           if (!move) {
             if (draft.payee) {
@@ -525,22 +628,24 @@ function slipCard(draft) {
             if (note) state.shops[note] = { cat: draft.cat };
           }
           Store.logSlip(state, today(), draft.read, { amount: value, date: draft.date });
-          addTx({ date: draft.date, amount: value, type: move ? 'move' : draft.type, to: move ? draft.to : null, cat: move ? draft.type : draft.cat, wallet: draft.wallet, note });
+          const added = addTx({ date: draft.date, amount: value, type: move ? 'move' : draft.type, to: move ? draft.to : null, cat: move ? draft.type : draft.cat, wallet: draft.wallet, note });
+          toast(`บันทึกสลิป ${baht(value)} บาทแล้ว`, { undo: undoAdd(added) });
           drop(draft);
         },
       }, 'ตรวจแล้ว บันทึก'),
-      h('button', { className: 'soft', onclick: () => drop(draft) }, 'ทิ้ง')));
+      h('button', { className: 'danger', onclick: () => drop(draft) }, 'ทิ้ง')));
 }
 
 function add() {
   if (editing) return [entryForm()];
   const picker = h('input', { type: 'file', accept: 'image/*', multiple: '', onchange: (e) => readSlips(e.target.files) });
   if (reading) picker.disabled = true;
+  // จดเองอยู่บนสุด สลิปอยู่ถัดลงมา ใบที่อ่านแล้วแสดงใต้ปุ่มเลือกสลิป
   return [
-    card('จากสลิป (เลือกหลายใบได้)', picker,
-      h('small', null, reading || 'อ่านในเครื่อง ครั้งแรกโหลดตัวอ่านประมาณ 20 เมกะไบต์ ต้องกดตรวจแล้วบันทึกทีละใบ')),
-    ...drafts.map(slipCard),
     entryForm(),
+    card('จากสลิป', reading ? h('p', null, reading) : filePicker('เลือกสลิป (หลายใบได้)', picker),
+      h('small', null, 'อ่านในเครื่อง ครั้งแรกโหลดตัวอ่านประมาณ 20 เมกะไบต์ ต้องกดตรวจแล้วบันทึกทีละใบ')),
+    ...drafts.map(slipCard),
   ];
 }
 
@@ -549,10 +654,11 @@ function wallets() {
   const kind = select([{ id: '', name: 'เลือกประเภท' }, { id: 'bank', name: 'บัญชีธนาคาร' }, { id: 'card', name: 'บัตรเครดิต' }], '');
   const total = state.wallets.reduce((t, w) => t + Store.balance(state, w), 0);
   return [
-    card('รวมทุกกระเป๋า', h('div', { className: 'big' }, baht(Store.round(total)))),
-    ...state.wallets.map((w) => card(w.name,
-      h('div', { className: 'big' }, baht(Store.balance(state, w))),
+    card('รวมทุกกระเป๋า', bigMoney(Store.round(total), total < 0 ? 'bad' : '')),
+    ...state.wallets.map((w, i) => card(w.name,
+      bigMoney(Store.balance(state, w), Store.balance(state, w) < 0 ? 'bad' : ''),
       field('ยอดจริงตอนนี้ (ถ้าเป็นหนี้ กดปุ่ม ± ให้ติดลบ)', signed(h('input', {
+        id: i === 0 ? 'wallet-first' : `wallet-${w.id}`,
         value: String(Store.balance(state, w)),
         onchange: (e) => {
           const actual = Number(e.target.value.replace(/,/g, ''));
@@ -569,11 +675,12 @@ function wallets() {
         onchange: (e) => { if (e.target.value.trim()) { w.name = e.target.value.trim(); save(); } render(); },
       }))),
       !['cash', 'bank'].includes(w.id) && w.kind !== 'save' && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
-        className: 'soft', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
+        className: 'danger', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
       }, 'ลบกระเป๋า'))),
-    card('เพิ่มกระเป๋า', field('ประเภท', kind), name, h('div', { className: 'row' }, h('button', {
+    card('เพิ่มกระเป๋า', field('ประเภท', kind), field('ชื่อกระเป๋า', name), h('div', { className: 'row' }, h('button', {
       onclick: () => {
-        if (!kind.value || !name.value.trim()) return alert('เลือกประเภทและพิมพ์ชื่อก่อน');
+        if (!kind.value) return showError(kind, 'เลือกประเภทก่อน');
+        if (!name.value.trim()) return showError(name, 'พิมพ์ชื่อกระเป๋าก่อน');
         state.wallets.push({ id: Store.newId(), name: name.value.trim(), kind: kind.value, opening: 0 });
         save();
         render();
@@ -583,7 +690,7 @@ function wallets() {
 }
 
 function itemForm(withDay) {
-  const name = h('input', { placeholder: withDay ? 'เช่น ค่าเน็ต' : 'เช่น ค่าข้าว' });
+  const name = h('input', { id: withDay ? 'recurring-name' : 'quick-name', placeholder: withDay ? 'เช่น ค่าเน็ต' : 'เช่น ค่าข้าว' });
   const amount = h('input', { inputmode: 'decimal' });
   const cat = select(state.cats, 'other');
   const wallet = select(state.wallets, withDay ? 'bank' : 'cash');
@@ -593,7 +700,9 @@ function itemForm(withDay) {
     h('button', {
       onclick: () => {
         const value = toAmount(amount.value);
-        if (!name.value.trim() || !value || (withDay && !date.value)) return alert('ใส่ชื่อ ยอดเงิน และวันที่ให้ครบ');
+        if (!name.value.trim()) return showError(name, 'ใส่ชื่อก่อน');
+        if (!value) return showError(amount, 'ใส่ยอดเงินมากกว่า 0');
+        if (withDay && !date.value) return showError(date, 'ใส่วันที่');
         const item = { id: Store.newId(), name: name.value.trim(), amount: value, cat: cat.value, wallet: wallet.value };
         if (withDay) {
           state.recurring.push({ ...item, type: 'out', next: date.value, day: Number(date.value.slice(8)) });
@@ -606,15 +715,17 @@ function itemForm(withDay) {
 }
 
 const removable = (key, label) => state[key].map((item) => h('div', { className: 'row' }, h('span', null, label(item)),
-  h('button', { className: 'soft', onclick: () => { if (confirm(`ลบ ${item.name}?`)) { state[key] = state[key].filter((x) => x !== item); save(); render(); } } }, 'ลบ')));
+  h('button', { className: 'danger', onclick: () => { if (confirm(`ลบ ${item.name}?`)) { state[key] = state[key].filter((x) => x !== item); save(); render(); } } }, 'ลบ')));
 
 async function backup() {
   const file = new File([JSON.stringify(state)], `money-backup-${today()}.json`, { type: 'application/json' });
+  const done = () => { localStorage.setItem(BACKUP_KEY, today()); toast('สำรองข้อมูลแล้ว เก็บไฟล์ไว้ในที่ส่วนตัว'); render(); };
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') alert('สำรองไม่สำเร็จ: ' + e.message); }
+    try { await navigator.share({ files: [file] }); done(); } catch (e) { if (e.name !== 'AbortError') toast('สำรองไม่สำเร็จ: ' + e.message, { bad: true }); }
     return;
   }
   h('a', { href: URL.createObjectURL(file), download: file.name }).click();
+  done();
 }
 
 function proposalCard() {
@@ -625,8 +736,8 @@ function proposalCard() {
     return card('เสนองบจากการใช้จริง', hint, h('button', {
       onclick: () => {
         const found = Store.suggestBudgets(state, today());
-        if (!found.ready) return alert(`ต้องจดรายจ่ายอย่างน้อย 14 วันก่อน ตอนนี้มี ${found.have} วัน`);
-        if (!Object.keys(found.amounts).length) return alert('ยังไม่มีรายจ่ายพอให้เสนองบ');
+        if (!found.ready) return toast(`ต้องจดรายจ่ายอย่างน้อย 14 วันก่อน ตอนนี้มี ${found.have} วัน`, { bad: true });
+        if (!Object.keys(found.amounts).length) return toast('ยังไม่มีรายจ่ายพอให้เสนองบ', { bad: true });
         proposal = found;
         render();
       },
@@ -647,8 +758,9 @@ function proposalCard() {
     h('div', { className: 'row' }, h('button', {
       onclick: () => {
         const value = toAmount(amount.value);
-        if (!value) return alert('ใส่ยอดงบก่อน');
+        if (!value) return showError(amount, 'ใส่ยอดงบก่อน');
         setBudget(value);
+        toast(`ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`);
         proposal = null;
         render();
       },
@@ -662,7 +774,7 @@ function slipLogCard() {
   const copy = h('button', {
     onclick: async () => {
       try { await navigator.clipboard.writeText(text.value); copy.textContent = 'คัดลอกแล้ว'; }
-      catch (e) { text.select(); alert('คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง'); }
+      catch (e) { text.select(); toast('คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง', { bad: true }); }
     },
   }, 'คัดลอกบันทึก');
   return card('บันทึกการอ่านสลิป',
@@ -671,10 +783,11 @@ function slipLogCard() {
 }
 
 function settings() {
-  const dates = h('textarea', { rows: '4', placeholder: '24/1/2573 22/2/2573 ...' });
+  const dates = h('textarea', { id: 'paydays', rows: '3', placeholder: '24/1/2573 22/2/2573 ...' });
+  const last = localStorage.getItem(BACKUP_KEY);
   const newCat = h('input', { placeholder: 'ชื่อหมวดใหม่' });
   return [
-    card('วันเงินออก',
+    card('วันเงินเดือนเข้า',
       state.paydays.length ? h('div', { className: 'chips' }, [...state.paydays].sort().map((d) => h('button', {
         className: 'soft', onclick: () => { if (confirm(`ลบวันที่ ${thai(d)}?`)) { state.paydays = state.paydays.filter((x) => x !== d); save(); render(); } },
       }, thai(d)))) : h('small', null, 'ยังไม่มี'),
@@ -682,9 +795,10 @@ function settings() {
       h('button', {
         onclick: () => {
           const found = Store.parseDates(dates.value);
-          if (!found.length) return alert('ไม่พบวันที่ ตัวอย่าง 24/1/2573');
+          if (!found.length) return showError(dates, 'ไม่พบวันที่ ตัวอย่าง 24/1/2573');
           state.paydays = [...new Set([...state.paydays, ...found])].sort();
           save();
+          toast(`เพิ่มวันเงินเดือนเข้า ${found.length} วันแล้ว`);
           render();
         },
       }, 'เพิ่มวัน')),
@@ -696,15 +810,17 @@ function settings() {
       }))),
     card('หมวด',
       h('small', null, state.cats.map((c) => c.name).join(', ')),
-      h('div', { className: 'row' }, newCat, h('button', {
+      h('div', { className: 'row', style: 'align-items:flex-end' }, field('ชื่อหมวดใหม่', newCat), h('button', {
         onclick: () => { if (newCat.value.trim()) { state.cats.push({ id: Store.newId(), name: newCat.value.trim(), budget: 0 }); save(); render(); } },
       }, 'เพิ่ม'))),
     card('ปุ่มจดด่วน', removable('quick', (q) => `${q.name} ${baht(q.amount)}`), itemForm(false)),
     card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)} (${r.months ? `งวด ${r.no}/${r.months} สุดท้าย ${thai(Store.addMonth(r.next, r.months - r.no, r.day))} ` : ''}ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
     card('สำรองและกู้ข้อมูล',
       h('small', null, 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น ควรสำรองเป็นประจำ ไฟล์สำรองมีข้อมูลการเงินของคุณ เก็บในที่ส่วนตัว'),
-      h('button', { onclick: backup }, 'สำรองข้อมูล'),
-      field('กู้จากไฟล์สำรอง (แทนข้อมูลปัจจุบันทั้งหมด)', h('input', {
+      h('div', { className: last && daysSince(last) <= 7 ? 'good' : 'bad' }, last ? `สำรองล่าสุด ${thai(last)}` : 'ยังไม่เคยสำรองข้อมูล'),
+      h('div', { className: 'row' }, h('button', { onclick: backup }, 'สำรองข้อมูล')),
+      h('small', null, 'กู้จากไฟล์สำรอง จะแทนข้อมูลปัจจุบันทั้งหมด'),
+      filePicker('เลือกไฟล์สำรอง', h('input', {
         type: 'file', accept: '.json,application/json',
         onchange: async (e) => {
           try {
@@ -713,12 +829,13 @@ function settings() {
             state = data;
             loadError = '';
             save();
+            toast(`กู้ข้อมูลแล้ว ${data.tx.length} รายการ`);
             render();
-          } catch (err) { alert('กู้ไม่สำเร็จ: ' + err.message); }
+          } catch (err) { toast('กู้ไม่สำเร็จ: ' + err.message, { bad: true }); }
         },
       }))),
     slipLogCard(),
-    card(null, h('a', { href: 'lab.html' }, 'หน้าทดลองเสียงและสลิป')),
+    card(null, h('details', null, h('summary', null, 'สำหรับนักพัฒนา'), h('a', { href: 'lab.html' }, 'หน้าทดลองเสียงและสลิป'))),
   ];
 }
 
@@ -729,9 +846,23 @@ function render() {
   view.replaceChildren(h('h1', null, TABS.find((t) => t[0] === tab)[1]));
   if (loadError) view.append(card(null, h('div', { className: 'bad' }, 'อ่านข้อมูลเดิมไม่ได้: ' + loadError)));
   view.append(...TABS.find((t) => t[0] === tab)[2]().flat().filter(Boolean));
-  document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', { className: id === tab ? 'on' : '', onclick: () => { editing = null; message = ''; go(id); } }, name)));
+  // แตะแท็บจด เปิดแป้นตัวเลขที่ช่องยอดเงินทันที
+  document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', {
+    className: id === tab ? 'on' : '', 'aria-current': id === tab ? 'page' : 'false',
+    onclick: () => { editing = null; go(id, id === 'add' && !drafts.length ? 'entry-amount' : ''); },
+  }, name)));
 }
-function go(id) { tab = id; render(); window.scrollTo(0, 0); }
+// ไปหน้าที่เลือก ถ้าระบุช่อง จะเลื่อนไปและวางเคอร์เซอร์ที่ช่องนั้น
+function go(id, focusId = '') {
+  tab = id;
+  render();
+  window.scrollTo(0, 0);
+  const el = focusId && document.getElementById(focusId);
+  if (el) {
+    if (el.getBoundingClientRect().top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }
+}
 
 function refresh() {
   if (!loadError && Store.postRecurring(state, today())) save();
