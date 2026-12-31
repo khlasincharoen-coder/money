@@ -65,10 +65,12 @@ const overText = (s) => s.overIncome
   ? `งบรวม ${baht(s.budget)} เกินรายรับที่จดในรอบนี้ (${baht(s.income)}) อยู่ ${baht(s.overIncome)} บาท` : '';
 
 const SURVIVAL_TEXT = {
-  debt: 'หนี้บัตรมากกว่าเงินที่มีตอนนี้ จ่ายเต็มยอดยังไม่ได้ ควรหยุดรูดบัตรก่อน และดูวันครบกำหนดในใบแจ้งหนี้',
-  short: 'ถ้าจ่ายบัตรเต็มยอด เงินจะไม่พอรายการประจำก่อนเงินออก ควรงดรายจ่ายที่เลื่อนได้',
+  late: 'เลยวันครบกำหนดบัตรแล้วและยังมียอดค้างในแอป ถ้ายังไม่จ่ายให้จ่ายทันที ถ้าจ่ายแล้วให้จดเป็นรายการโอนเข้าบัตร',
+  debt: 'เงินที่มีไม่พอจ่ายบิลบัตรเต็มยอด หยุดรูดบัตรก่อน',
+  short: 'จ่ายบิลบัตรแล้ว เงินจะไม่พอรายการประจำก่อนเงินออก ควรงดรายจ่ายที่เลื่อนได้',
+  next: 'ยอดรูดที่จองเงินเดือนรอบหน้าไว้ สูงกว่ารายรับที่จดรอบนี้ หยุดรูดบัตรก่อน',
   budget: 'เงินจริงมีน้อยกว่างบที่เหลือ ให้ยึดตัวเลขในแผงนี้แทนงบ',
-  ok: 'จ่ายบัตรเต็มยอดได้ ถ้าใช้ไม่เกินตัวเลขนี้',
+  ok: 'จ่ายบิลรอบนี้ได้เต็มยอด ถ้าใช้ไม่เกินตัวเลขนี้',
 };
 
 function survivalCard() {
@@ -76,9 +78,51 @@ function survivalCard() {
   if (!v.ready) return card('อยู่รอดถึงเงินออก', h('small', null, 'ใส่ยอดตั้งต้นของเงินสด บัญชี และบัตรเครดิต (ใส่ติดลบ) ที่หน้ากระเป๋าก่อน'));
   const line = (label, value) => h('div', { className: 'row' }, label, h('b', null, baht(value)));
   return card('อยู่รอดถึงเงินออก',
-    line('เงินที่มี', v.money), line('หักหนี้บัตร', v.debt), line('หักรายการประจำที่จะถึง', v.upcoming), line('เงินจริงที่เหลือ', v.real),
+    line('เงินที่มี', v.money),
+    line(v.due ? `หักบิลบัตร (จ่ายภายใน ${thai(v.due)})` : 'หักบิลบัตรที่ต้องจ่ายก่อนเงินออก', v.bill),
+    line('หักรายการประจำที่จะถึง', v.upcoming), line('เงินจริงที่เหลือ', v.real),
     v.real > 0 ? h('p', null, `ใช้ได้เฉลี่ยวันละ ${baht(v.perDay)} บาท อีก ${v.daysLeft} วัน`) : null,
-    h('div', { className: v.level === 'ok' ? 'good' : 'bad' }, SURVIVAL_TEXT[v.level]));
+    h('div', { className: v.level === 'ok' ? 'good' : 'bad' }, SURVIVAL_TEXT[v.level]),
+    v.next ? line('รูดแล้ว จองเงินเดือนรอบหน้า', v.next) : null,
+    v.next && v.income ? h('small', null, `ถ้ารายรับรอบหน้าเท่ารอบนี้ จะเหลือ ${baht(Store.round(v.income - v.next))} บาท`) : null);
+}
+
+// ตั้งรอบบัตรและยืนยันยอดตามใบแจ้งหนี้
+function cardSettings(w) {
+  if (['cash', 'bank'].includes(w.id)) return null;
+  const dayInput = (value) => h('input', { inputmode: 'numeric', value: value ? String(value) : '' });
+  const close = dayInput(w.card?.close);
+  const due = dayInput(w.card?.due);
+  const setup = [
+    field('บัตรเครดิต: ตัดรอบวันที่', close), field('จ่ายภายในวันที่', due),
+    h('button', {
+      className: 'soft',
+      onclick: () => {
+        const [c, d] = [Number(close.value), Number(due.value)];
+        if (![c, d].every((n) => Number.isInteger(n) && n >= 1 && n <= 31)) return alert('ใส่วันที่ 1 ถึง 31 ทั้งสองช่อง');
+        w.card = { ...w.card, close: c, due: d };
+        save();
+        render();
+      },
+    }, 'บันทึกรอบบัตร'),
+  ];
+  if (!w.card) return h('div', null, setup);
+  const status = Store.cardStatus(state, w, today());
+  const amount = h('input', { inputmode: 'decimal', value: String(status.amount) });
+  return h('div', null,
+    h('p', null, `ใบแจ้งหนี้ตัดรอบ ${thai(status.closed)} จ่ายภายใน ${thai(status.due)} ยังค้าง ${baht(status.remaining)} รูดหลังตัดรอบ ${baht(status.unbilled)}`),
+    h('small', { className: status.confirmed ? 'good' : 'bad' }, status.confirmed ? 'ยืนยันยอดใบแจ้งหนี้แล้ว' : 'ยังไม่ได้ยืนยัน ตอนนี้ใช้ยอดที่แอปคิดจากรายการที่จด'),
+    field('ยอดตามใบแจ้งหนี้ (ก่อนหักที่จ่าย)', amount),
+    h('button', {
+      onclick: () => {
+        const value = Store.round(Number(amount.value.replace(/,/g, '')));
+        if (!Number.isFinite(value) || value < 0 || !amount.value.trim()) return alert('ใส่ยอดตามใบแจ้งหนี้');
+        w.card.bill = { close: status.closed, amount: value };
+        save();
+        render();
+      },
+    }, 'ยืนยันยอด'),
+    h('details', null, h('summary', null, 'แก้รอบบัตร'), setup));
 }
 
 function home() {
@@ -311,6 +355,7 @@ function wallets() {
     ...state.wallets.map((w) => card(w.name,
       h('div', { className: 'big' }, baht(Store.balance(state, w))),
       field('ยอดตั้งต้น (ถ้าเป็นหนี้ ใส่เครื่องหมายลบนำหน้า)', h('input', { value: String(w.opening), onchange: (e) => { w.opening = Number(e.target.value.replace(/,/g, '')) || 0; save(); render(); } })),
+      cardSettings(w),
       !['cash', 'bank'].includes(w.id) && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
         className: 'soft', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
       }, 'ลบกระเป๋า'))),

@@ -168,20 +168,67 @@
     ].join('\n');
   }
 
-  // แผงอยู่รอด: เงินจริง = กระเป๋าที่เป็นบวก ลบหนี้ (กระเป๋าที่ติดลบ) ลบรายจ่ายประจำก่อนเงินออก
+  // รอบบัตร: วันตัดรอบล่าสุด วันครบกำหนด ยอดตามใบแจ้งหนี้ที่ยังค้าง และยอดที่รูดหลังตัดรอบ
+  function cardStatus(state, w, today) {
+    const { close, due, bill } = w.card;
+    const month = today.slice(0, 8) + '01';
+    let closed = addMonth(month, 0, close);
+    if (closed >= today) closed = addMonth(month, -1, close);
+    let dueDate = addMonth(closed.slice(0, 8) + '01', 0, due);
+    if (dueDate <= closed) dueDate = addMonth(closed.slice(0, 8) + '01', 1, due);
+    const upTo = (date) => state.tx.filter((t) => t.date <= date);
+    const owed = Math.max(0, -balance({ tx: upTo(today) }, w));
+    const computed = Math.max(0, -balance({ tx: upTo(closed) }, w));
+    const confirmed = bill && bill.close === closed;
+    const amount = confirmed ? bill.amount : computed;
+    const paid = sum(state.tx.filter((t) => t.type === 'move' && t.to === w.id && t.date > closed && t.date <= today));
+    let remaining = Math.max(0, round(amount - paid));
+    if (!confirmed) remaining = Math.min(remaining, owed);
+    return { closed, due: dueDate, amount, confirmed, remaining, unbilled: Math.max(0, round(owed - remaining)) };
+  }
+
+  // แผงอยู่รอด: เงินที่มี ลบบิลบัตรที่ครบกำหนดก่อนเงินออก ลบรายจ่ายประจำ (ที่ไม่ได้ตัดบัตร) ก่อนเงินออก
   function survival(state, today) {
-    const balances = state.wallets.map((w) => balance(state, w));
-    const money = round(balances.filter((b) => b > 0).reduce((a, b) => a + b, 0));
-    const debt = round(-balances.filter((b) => b < 0).reduce((a, b) => a + b, 0));
-    const ready = state.wallets.some((w) => w.opening !== 0) || state.tx.some((t) => t.type === 'in');
     const s = summary(state, today);
-    const real = round(money - debt - s.upcoming);
+    const isCard = (id) => state.wallets.some((w) => w.id === id && w.card);
+    let money = 0;
+    let bill = 0;
+    let next = 0;
+    let late = false;
+    let due = null;
+    for (const w of state.wallets) {
+      if (w.card) {
+        const c = cardStatus(state, w, today);
+        if (c.due <= s.end) {
+          bill += c.remaining;
+          next += c.unbilled;
+          if (c.remaining > 0) {
+            if (c.due < today) late = true;
+            if (!due || c.due < due) due = c.due;
+          }
+        } else next += c.remaining + c.unbilled;
+      } else {
+        const b = balance(state, w);
+        if (b > 0) money += b;
+        else bill -= b;
+      }
+    }
+    let upcoming = 0;
+    for (const r of state.recurring) {
+      if (r.type !== 'out' || isCard(r.wallet)) continue;
+      for (let d = r.next; d <= s.end; d = addMonth(d, 1, r.day)) if (d > today) upcoming += r.amount;
+    }
+    [money, bill, next, upcoming] = [money, bill, next, upcoming].map(round);
+    const ready = state.wallets.some((w) => w.opening !== 0) || state.tx.some((t) => t.type === 'in');
+    const real = round(money - bill - upcoming);
     const perDay = Math.floor(real / s.daysLeft);
     let level = 'ok';
-    if (debt > money) level = 'debt';
+    if (late) level = 'late';
+    else if (bill > money) level = 'debt';
     else if (real < 0) level = 'short';
+    else if (s.income > 0 && next > s.income) level = 'next';
     else if (s.budget && real < s.left) level = 'budget';
-    return { ready, money, debt, upcoming: s.upcoming, real, perDay, daysLeft: s.daysLeft, level };
+    return { ready, money, bill, due, next, upcoming, real, perDay, daysLeft: s.daysLeft, income: s.income, level };
   }
 
   function postRecurring(state, today) {
@@ -241,7 +288,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, suggestBudgets, insights, advice, report, survival, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, cycle, summary, suggestBudgets, insights, advice, report, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

@@ -107,19 +107,31 @@ test('spending pattern appears after 30 days and its report has no shop names', 
   assert.ok(!Store.report(found).includes('ร้านลับ'));
 });
 
-test('survival subtracts card debt and upcoming bills from money in hand', () => {
+test('only the billed card amount is taken from money before payday', () => {
   const s = Store.newState();
-  s.paydays = days; // เหลือ 29 วันนับจาก 24 ม.ค.
-  assert.strictEqual(Store.survival(s, '2030-01-24').ready, false);
+  s.paydays = days; // เงินออก 24 ม.ค. และ 22 ก.พ.
   s.wallets[1].opening = 10000;
-  s.wallets.push({ id: 'card', name: 'card', opening: -3000 });
-  s.recurring.push({ id: 'r', name: 'x', amount: 1200, type: 'out', cat: 'home', wallet: 'bank', next: '2030-02-01', day: 1 });
-  const v = Store.survival(s, '2030-01-24');
-  assert.deepStrictEqual([v.money, v.debt, v.upcoming, v.real, v.perDay, v.level], [10000, 3000, 1200, 5800, 200, 'ok']);
-  s.cats[0].budget = 9000;
-  assert.strictEqual(Store.survival(s, '2030-01-24').level, 'budget');
-  s.wallets[2].opening = -9500;
-  assert.strictEqual(Store.survival(s, '2030-01-24').level, 'short');
-  s.wallets[2].opening = -12000;
-  assert.strictEqual(Store.survival(s, '2030-01-24').level, 'debt');
+  const card = { id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } };
+  s.wallets.push(card);
+  s.tx.push(tx('2030-01-10', 3000, { wallet: 'card' }), tx('2030-01-20', 700, { wallet: 'card' }));
+  let c = Store.cardStatus(s, card, '2030-01-25');
+  assert.deepStrictEqual([c.closed, c.due, c.remaining, c.unbilled], ['2030-01-17', '2030-02-01', 3000, 700]);
+  let v = Store.survival(s, '2030-01-25');
+  assert.deepStrictEqual([v.bill, v.next, v.real, v.level], [3000, 700, 7000, 'ok']);
+  // ยืนยันยอดใบแจ้งหนี้ที่มีค่าธรรมเนียม แล้วจ่ายบางส่วน
+  card.card.bill = { close: '2030-01-17', amount: 3100 };
+  s.tx.push(tx('2030-01-28', 1000, { type: 'move', wallet: 'bank', to: 'card' }));
+  v = Store.survival(s, '2030-01-28');
+  assert.deepStrictEqual([v.money, v.bill], [9000, 2100]);
+  assert.strictEqual(Store.survival(s, '2030-02-05').level, 'late');
+});
+
+test('a bill due after the next payday is left to next salary', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.wallets[1].opening = 100;
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  s.tx.push(tx('2030-01-10', 500, { wallet: 'card' }));
+  const v = Store.survival(s, '2030-01-20'); // รอบเงินก่อน 24 ม.ค. ครบกำหนด 1 ก.พ.
+  assert.deepStrictEqual([v.bill, v.next, v.real], [0, 500, 100]);
 });
