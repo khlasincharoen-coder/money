@@ -267,7 +267,7 @@ function startCard() {
   const steps = [
     { done: state.paydays.length > 0, text: 'ใส่วันเงินเดือนเข้า', tab: 'settings', target: 'paydays' },
     { done: state.wallets.some((w) => w.opening !== 0), text: 'ใส่ยอดเงินในกระเป๋า', tab: 'wallets', target: 'wallet-first' },
-    { done: state.tx.length > 0, text: 'จดรายการแรก', tab: 'add', target: 'entry-amount' },
+    { done: state.tx.length > 0, text: 'จดรายการแรก', tab: 'add', target: 'entry-quick' },
   ];
   const left = steps.filter((x) => !x.done).length;
   if (!left) return null;
@@ -431,6 +431,25 @@ function entryForm() {
       if (guess && guess !== 'other' && !catTouched) cat.value = guess;
     },
   });
+  // พูดหรือพิมพ์ทีเดียว เช่น "ข้าวมันไก่ 60" แล้วแอปเติมยอด รายการ และหมวดให้
+  const quickHint = h('small');
+  const quick = old ? null : h('input', {
+    id: 'entry-quick', placeholder: 'เช่น ข้าวมันไก่ 60', autocomplete: 'off',
+    oninput: () => {
+      const text = quick.value.trim();
+      if (!text) { quickHint.textContent = 'แตะช่องนี้ แล้วกดไมค์บนแป้นพิมพ์เพื่อพูด หรือพิมพ์เอง'; return; }
+      const r = Parse.parseSpoken(text);
+      if (r.amount) { amount.value = String(r.amount); amount.dispatchEvent(new Event('input')); }
+      note.value = r.name;
+      const known = state.shops[r.name.trim()];
+      const guess = known?.cat || state.cats.find((c) => c.name === r.category)?.id;
+      if (guess && guess !== 'other' && !catTouched) cat.value = guess;
+      quickHint.textContent = r.amount
+        ? `ได้ ${r.name || 'ไม่มีชื่อรายการ'} ${baht(r.amount)} บาท · ${catName(cat.value)} ตรวจแล้วกดบันทึก`
+        : 'ยังไม่พบยอดเงิน ใส่ตัวเลขต่อท้าย เช่น 60';
+    },
+  });
+  quickHint.textContent = 'แตะช่องนี้ แล้วกดไมค์บนแป้นพิมพ์เพื่อพูด หรือพิมพ์เอง';
   const wallet = select(state.wallets, old?.wallet || 'cash');
   const date = h('input', { type: 'date', value: old?.date || today() });
   const to = select(state.wallets, old?.to || 'cash');
@@ -491,7 +510,7 @@ function entryForm() {
   const back = () => { editing = null; go(editFrom); };
   const submit = () => {
     const value = toAmount(amount.value);
-    if (!value) return showError(amount, 'ใส่ยอดเงินมากกว่า 0');
+    if (!value) return showError(quick && !amount.value ? quick : amount, quick && !amount.value ? 'ใส่ยอดเงิน เช่น ข้าวมันไก่ 60' : 'ใส่ยอดเงินมากกว่า 0');
     if (!date.value) { more.open = true; return showError(date, 'ใส่วันที่'); }
     const move = isMove(type.value);
     if (move && wallet.value === to.value) return showError(to, 'เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
@@ -524,7 +543,7 @@ function entryForm() {
     // จดใหม่ อยู่หน้าเดิม ล้างฟอร์มพร้อมจดรายการถัดไป
     const added = addTx(t);
     toast(`บันทึก ${baht(value)} บาทแล้ว`, { undo: undoAdd(added) });
-    go('add', 'entry-amount');
+    go('add', 'entry-quick');
   };
   const remove = () => {
     if (!confirm('ลบรายการนี้?')) return;
@@ -535,6 +554,7 @@ function entryForm() {
     back();
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
+    quick && field('พูดหรือพิมพ์ทีเดียว', quick), quick && quickHint,
     field('ประเภท', type), field('ยอดเงิน (บาท)', amount), sourceField, field('รายการ', note), catField,
     more,
     h('div', { className: 'row save-bar' },
@@ -835,7 +855,6 @@ function settings() {
         },
       }))),
     slipLogCard(),
-    card(null, h('details', null, h('summary', null, 'สำหรับนักพัฒนา'), h('a', { href: 'lab.html' }, 'หน้าทดลองเสียงและสลิป'))),
   ];
 }
 
@@ -849,7 +868,7 @@ function render() {
   // แตะแท็บจด เปิดแป้นตัวเลขที่ช่องยอดเงินทันที
   document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', {
     className: id === tab ? 'on' : '', 'aria-current': id === tab ? 'page' : 'false',
-    onclick: () => { editing = null; go(id, id === 'add' && !drafts.length ? 'entry-amount' : ''); },
+    onclick: () => { editing = null; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
   }, name)));
 }
 // ไปหน้าที่เลือก ถ้าระบุช่อง จะเลื่อนไปและวางเคอร์เซอร์ที่ช่องนั้น
