@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ทดลองจด">
+<title>ทดลองเสียงและสลิป</title>
+<style>
+  body { font: 17px/1.5 -apple-system, sans-serif; margin: 0 auto; max-width: 34rem; padding: 16px 16px 48px; background: #faf7f2; color: #1d1a22; }
+  section { background: #fff; border-radius: 14px; padding: 14px; margin: 14px 0; }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  button, .pick { display: inline-block; font: inherit; border: 0; border-radius: 999px; padding: 10px 18px; background: #e8486b; color: #fff; }
+  input[type=text], textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 10px; }
+  output, pre { display: block; white-space: pre-wrap; word-break: break-word; margin-top: 8px; }
+  small { color: #665f6e; }
+</style>
+</head>
+<body>
+<h1>ทดลองเสียงและสลิป</h1>
+<small id="mode"></small>
+
+<section>
+  <h2>ทดลองที่ 1: ปุ่มพูดในแอป</h2>
+  <p><b>เพื่อ:</b> ดูว่าแอปรับเสียงเองได้ไหม<br><b>ผ่านเมื่อ:</b> พูด 5 ครั้ง ได้ยอดถูกอย่างน้อย 4 ครั้ง ทั้งใน Safari และจากหน้าจอโฮม</p>
+  <small>เสียงอาจถูกส่งไปให้บริการของแอปเปิลแปลงเป็นข้อความ</small><br>
+  <button id="talk">กดแล้วพูด</button>
+  <output id="talkOut">พูดว่า "ข้าวมันไก่ 60"</output>
+</section>
+
+<section>
+  <h2>ทดลองที่ 2: ไมค์บนแป้นพิมพ์</h2>
+  <p><b>เพื่อ:</b> หาทางสำรองถ้าข้อ 1 ใช้ไม่ได้<br><b>ผ่านเมื่อ:</b> พูด 5 ครั้ง ได้ยอดถูกอย่างน้อย 4 ครั้ง</p>
+  <small>แตะช่อง แล้วกดรูปไมค์บนแป้นพิมพ์ หรือพิมพ์เอง</small>
+  <input type="text" id="typed" placeholder="ข้าวมันไก่ 60">
+  <output id="typedOut"></output>
+</section>
+
+<section>
+  <h2>ทดลองที่ 3: อ่านรูปสลิป (ตัวอ่านทั่วไป)</h2>
+  <p><b>เพื่อ:</b> ดูว่าแอปอ่านสลิปจริงได้แม่นพอไหม<br><b>ผ่านเมื่อ:</b> ลอง 5 ใบ ยอดถูกอย่างน้อย 4 ใบ และใบหลัง ๆ ใช้ไม่เกิน 15 วินาที</p>
+  <small>รูปถูกอ่านในเครื่องนี้ ไม่ส่งออกไปไหน ครั้งแรกอาจใช้เวลานาน</small><br>
+  <label class="pick">เลือกรูปสลิป<input type="file" accept="image/*" id="slip" hidden></label>
+  <output id="slipOut"></output>
+  <details><summary>ดูข้อความที่อ่านได้</summary><pre id="slipRaw"></pre></details>
+</section>
+
+<section>
+  <h2>ทดลองที่ 4: คัดลอกข้อความจากรูป</h2>
+  <p><b>เพื่อ:</b> หาทางสำรองถ้าข้อ 3 อ่านไม่แม่น<br><b>ผ่านเมื่อ:</b> สลิป 5 ใบเดิม ยอดถูกอย่างน้อย 4 ใบ</p>
+  <small>เปิดรูปสลิปในแอปรูปภาพ กดค้างที่ข้อความ คัดลอก แล้ววางที่นี่</small>
+  <textarea id="pasted" rows="4"></textarea>
+  <output id="pastedOut"></output>
+</section>
+
+<section>
+  <h2>ทดลองที่ 5: อ่านรูปสลิปด้วยโมเดลภาษาไทย</h2>
+  <p><b>เพื่อ:</b> เทียบกับข้อ 3 ว่าตัวไหนอ่านสลิปจริงได้ดีกว่า<br><b>ผ่านเมื่อ:</b> สลิป 5 ใบเดิม ยอดถูกอย่างน้อย 4 ใบ และใบหลัง ๆ ใช้ไม่เกิน 15 วินาที</p>
+  <small>ใช้ภาพหน้าจอหรือภาพสลิปที่ตั้งตรง รูปถูกอ่านในเครื่องนี้ ครั้งแรกโหลดประมาณ 20 เมกะไบต์</small><br>
+  <label class="pick">เลือกรูปสลิป<input type="file" accept="image/*" id="slip2" hidden></label>
+  <output id="slip2Out"></output>
+  <details><summary>ดูข้อความที่อ่านได้</summary><pre id="slip2Raw"></pre></details>
+</section>
+
+<script src="parse.js"></script>
+<script src="vendor/tesseract.min.js"></script>
+<script src="reader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+body { font: 17px/1.5 -apple-system, sans-serif; margin: 0 auto; max-width: 34rem; padding: env(safe-area-inset-top) 14px 110px; background: #faf7f2; color: #1d1a22; }
+h1 { font-size: 1.3rem; } h2 { font-size: 1.05rem; margin: 0 0 8px; }
+section { background: #fff; border-radius: 16px; padding: 14px; margin: 12px 0; }
+button, .pick { font: inherit; border: 0; border-radius: 999px; padding: 10px 18px; background: #e8486b; color: #fff; display: inline-block; }
+button.soft { background: #f0ecf3; color: #1d1a22; }
+input, select, textarea { font: inherit; width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 10px; background: #fff; color: inherit; min-width: 0; }
+label { display: block; margin: 8px 0; font-size: .9rem; color: #665f6e; }
+.row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 6px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.big { font-size: 2.4rem; font-weight: 700; margin: 4px 0; }
+.bad { color: #c0233f; } .good { color: #157347; }
+small { color: #665f6e; display: block; }
+.bar { height: 8px; background: #eee; border-radius: 9px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #3aa675; }
+.bar i.over { background: #c0233f; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.cal button { padding: 4px 0; border-radius: 8px; min-height: 46px; font-size: .9rem; line-height: 1.2; }
+.cal button small { font-size: .65rem; overflow: hidden; }
+.cal button.on { outline: 2px solid #e8486b; }
+img.slip { max-width: 100%; max-height: 260px; display: block; margin: 0 auto 8px; border-radius: 8px; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; background: #fff; border-top: 1px solid #ddd; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+nav button { flex: 1; max-width: 6.5rem; background: none; color: #665f6e; padding: 10px 2px; font-size: .9rem; }
+nav button.on { color: #e8486b; font-weight: 700; }

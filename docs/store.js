@@ -1,0 +1,132 @@
+// ข้อมูลและการคำนวณของแอป ไม่แตะหน้าจอ
+(function (root) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  const utc = (s) => new Date(s + 'T00:00:00Z');
+  const addDays = (s, n) => { const d = utc(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / 864e5);
+  // เลื่อนหนึ่งเดือนโดยยึดวันที่ day ถ้าเดือนนั้นสั้นกว่าใช้วันสุดท้าย
+  const addMonth = (s, n, day) => {
+    const d = utc(s);
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + n;
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return iso(new Date(Date.UTC(y, m, Math.min(day || d.getUTCDate(), last))));
+  };
+  const round = (n) => Math.round(n * 100) / 100;
+  const sum = (list) => round(list.reduce((t, x) => t + x.amount, 0));
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  function newState() {
+    const cat = (id, name) => ({ id, name, budget: 0 });
+    return {
+      version: 1,
+      wallets: [{ id: 'cash', name: 'เงินสด', opening: 0 }, { id: 'bank', name: 'บัญชีธนาคาร', opening: 0 }],
+      cats: [cat('food', 'อาหารและเครื่องดื่ม'), cat('travel', 'การเดินทาง'), cat('fuel', 'น้ำมัน'),
+        cat('home', 'ที่อยู่และค่าน้ำไฟเน็ต'), cat('health', 'สุขภาพ'), cat('shop', 'ช้อปปิ้ง'), cat('fun', 'บันเทิง'), cat('other', 'อื่น ๆ')],
+      tx: [], quick: [], recurring: [], paydays: [], shops: {},
+    };
+  }
+
+  // รอบงบ: จากวันเงินออกล่าสุด ถึงวันก่อนเงินออกครั้งถัดไป
+  function cycle(paydays, today) {
+    if (!paydays.length) {
+      const start = today.slice(0, 8) + '01';
+      return { start, end: addDays(addMonth(start, 1), -1), guessed: 'none' };
+    }
+    const days = [...paydays].sort();
+    const past = days.filter((d) => d <= today).pop();
+    const next = days.find((d) => d > today);
+    if (past && next) return { start: past, end: addDays(next, -1), guessed: null };
+    if (next) {
+      let start = addMonth(next, -1);
+      while (start > today) start = addMonth(start, -1);
+      return { start, end: addDays(next, -1), guessed: 'start' };
+    }
+    let start = past;
+    while (addMonth(start, 1) <= today) start = addMonth(start, 1);
+    return { start, end: addDays(addMonth(start, 1), -1), guessed: 'end' };
+  }
+
+  function summary(state, today) {
+    const c = cycle(state.paydays, today);
+    const out = state.tx.filter((t) => t.type === 'out' && t.date >= c.start && t.date <= c.end);
+    const spent = sum(out.filter((t) => t.date <= today));
+    const spentToday = sum(out.filter((t) => t.date === today));
+    const later = sum(out.filter((t) => t.date > today));
+    // รายจ่ายเกิดซ้ำที่ยังไม่ถึงกำหนดในรอบนี้ กันเงินไว้ก่อน
+    let upcoming = 0;
+    for (const r of state.recurring) {
+      if (r.type !== 'out') continue;
+      for (let d = r.next; d <= c.end; d = addMonth(d, 1, r.day)) if (d > today) upcoming += r.amount;
+    }
+    const budget = round(state.cats.reduce((t, x) => t + x.budget, 0));
+    const daysLeft = daysBetween(today, c.end) + 1;
+    const daysGone = daysBetween(c.start, today) + 1;
+    const daily = sum(out.filter((t) => t.date <= today && !t.recurring)) / daysGone;
+    const fixed = sum(out.filter((t) => t.date <= today && t.recurring));
+    const reserved = round(upcoming + later);
+    const left = round(budget - spent - reserved);
+    const todayLeft = budget ? Math.floor((left + spentToday) / daysLeft - spentToday) : null;
+    const forecast = round(fixed + reserved + daily * (daysGone + daysLeft - 1));
+    const cats = state.cats.map((x) => {
+      const used = sum(out.filter((t) => t.cat === x.id && t.date <= today));
+      return { ...x, used, average: round(used / daysGone) };
+    });
+    return { ...c, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+  }
+
+  function postRecurring(state, today) {
+    let added = 0;
+    for (const r of state.recurring) {
+      while (r.next <= today) {
+        state.tx.push({ id: newId(), date: r.next, amount: r.amount, type: r.type, cat: r.cat, wallet: r.wallet, note: r.name, recurring: true });
+        r.next = addMonth(r.next, 1, r.day);
+        added++;
+      }
+    }
+    return added;
+  }
+
+  const balance = (state, w) => round(w.opening + state.tx.filter((t) => t.wallet === w.id)
+    .reduce((total, t) => total + (t.type === 'in' ? t.amount : -t.amount), 0));
+
+  const MONTHS = ['มค', 'กพ', 'มีค', 'เมย', 'พค', 'มิย', 'กค', 'สค', 'กย', 'ตค', 'พย', 'ธค'];
+  // รับ 24/1/2573, 2030-01-24 หรือ 24 ม.ค. 2573 หลายวันคั่นด้วยอะไรก็ได้
+  function parseDates(input) {
+    const text = String(input).replace(/[๐-๙]/g, (d) => d.charCodeAt(0) - 0x0e50);
+    const found = new Set();
+    const add = (y, m, d) => {
+      if (y > 2400) y -= 543;
+      const s = `${y}-${pad(m)}-${pad(d)}`;
+      if (y > 2000 && !Number.isNaN(utc(s).getTime()) && iso(utc(s)) === s) found.add(s);
+    };
+    for (const m of text.matchAll(/(\d{4})-(\d{1,2})-(\d{1,2})/g)) add(+m[1], +m[2], +m[3]);
+    for (const m of text.matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g)) add(+m[3], +m[2], +m[1]);
+    for (const m of text.matchAll(/(\d{1,2})\s*([ก-๙.]+?)\s*(\d{4})/g)) {
+      const month = MONTHS.indexOf(m[2].replace(/\./g, ''));
+      if (month >= 0) add(+m[3], month + 1, +m[1]);
+    }
+    return [...found].sort();
+  }
+
+  // ชื่อผู้รับในสลิป: ชื่อคนหรือร้านบรรทัดสุดท้ายที่พบ
+  function payee(text) {
+    return String(text).split('\n').map((l) => l.trim())
+      .filter((l) => /^(นาย|นาง|น\.\s?ส\.|ด\.\s?[ชญ]\.|ร้าน|บริษัท|บจ|หจก|MR\b|MRS\b|MS\b|MISS\b)/i.test(l)).pop() || '';
+  }
+
+  // ตรวจไฟล์สำรองก่อนนำมาแทนข้อมูลเดิม
+  function restore(text) {
+    const data = JSON.parse(text);
+    const lists = ['wallets', 'cats', 'tx', 'quick', 'recurring', 'paydays'];
+    if (!data || data.version !== 1 || !lists.every((k) => Array.isArray(data[k])) || typeof data.shops !== 'object') {
+      throw new Error('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป');
+    }
+    return data;
+  }
+
+  const api = { newState, cycle, summary, postRecurring, balance, parseDates, payee, restore, addDays, addMonth, newId, round };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.Store = api;
+})(this);
