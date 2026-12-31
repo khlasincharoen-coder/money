@@ -236,3 +236,12 @@ test('installments use the credit limit at full price and free it as bills are p
   s.tx.push(tx('2030-02-19', 1320, { type: 'move', wallet: 'bank', to: 'card' }));
   assert.deepStrictEqual(Store.credit(s, card, '2030-02-19'), { limit: 50000, principal: 10800, interest: 1080, other: 0, left: 38120 });
 });
+
+test('donation category and savings wallet are added, and savings is not spendable money', () => {
+  const old = { version: 1, wallets: [{ id: 'bank', name: 'b', opening: 1000 }], cats: [], tx: [], quick: [], recurring: [], paydays: [], shops: {} };
+  const s = Store.restore(JSON.stringify(old));
+  assert.deepStrictEqual([s.cats.map((c) => c.id), s.wallets.map((w) => w.id)], [['donate'], ['bank', 'save']]);
+  assert.strictEqual(Store.restore(JSON.stringify(s)).wallets.length, 2);
+  s.tx.push(tx('2030-01-02', 400, { type: 'move', wallet: 'bank', to: 'save', cat: 'save' }));
+  assert.strictEqual(Store.survival(s, '2030-01-03').money, 600);
+});

@@ -19,13 +19,13 @@
 
   function newState() {
     const cat = (id, name) => ({ id, name, budget: 0 });
-    return {
+    return upgrade({
       version: 1,
       wallets: [{ id: 'cash', name: 'เงินสด', opening: 0 }, { id: 'bank', name: 'บัญชีธนาคาร', opening: 0 }],
       cats: [cat('food', 'อาหารและเครื่องดื่ม'), cat('travel', 'การเดินทาง'), cat('fuel', 'น้ำมัน'),
         cat('home', 'ที่อยู่และค่าน้ำไฟเน็ต'), cat('health', 'สุขภาพ'), cat('shop', 'ช้อปปิ้ง'), cat('fun', 'บันเทิง'), cat('other', 'อื่น ๆ')],
       tx: [], quick: [], recurring: [], paydays: [], shops: {},
-    };
+    });
   }
 
   // รอบงบ: จากวันเงินออกล่าสุด ถึงวันก่อนเงินออกครั้งถัดไป
@@ -136,7 +136,7 @@
       if (c.due <= s.end) bill += c.remaining;
     }
     const before = { tx: state.tx.filter((t) => t.date < s.start) };
-    const cash = round(state.wallets.filter((w) => !w.card).reduce((n, w) => n + balance(before, w), 0));
+    const cash = round(state.wallets.filter((w) => !w.card && w.kind !== 'save').reduce((n, w) => n + balance(before, w), 0));
     return { start: s.start, income: s.income, bill: round(bill), cash, ...proposeBudget(s.income, round(bill), cash, false) };
   }
 
@@ -294,7 +294,7 @@
             if (!due || c.due < due) due = c.due;
           }
         } else next += c.remaining + c.unbilled;
-      } else {
+      } else if (w.kind !== 'save') {
         const b = balance(state, w);
         if (b > 0) money += b;
         else bill -= b;
@@ -455,13 +455,20 @@
   }
 
   // ตรวจไฟล์สำรองก่อนนำมาแทนข้อมูลเดิม
+  // เพิ่มหมวดบริจาคและกระเป๋าเงินออมให้ข้อมูลที่สร้างก่อนมีของสองอย่างนี้
+  function upgrade(state) {
+    if (!state.cats.some((c) => c.id === 'donate' || c.name === 'บริจาค')) state.cats.push({ id: 'donate', name: 'บริจาค', budget: 0 });
+    if (!state.wallets.some((w) => w.kind === 'save')) state.wallets.push({ id: 'save', name: 'เงินออม', kind: 'save', opening: 0 });
+    return state;
+  }
+
   function restore(text) {
     const data = JSON.parse(text);
     const lists = ['wallets', 'cats', 'tx', 'quick', 'recurring', 'paydays'];
     if (!data || data.version !== 1 || !lists.every((k) => Array.isArray(data[k])) || typeof data.shops !== 'object') {
       throw new Error('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป');
     }
-    return data;
+    return upgrade(data);
   }
 
   const api = { newState, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };

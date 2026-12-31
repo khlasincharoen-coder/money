@@ -59,7 +59,11 @@ const select = (items, value, props) => {
   if (items.some((x) => x.id === value)) el.value = value;
   return el;
 };
-const catName = (id) => state.cats.find((c) => c.id === id)?.name || ({ income: 'รายรับ', move: 'โอนระหว่างกระเป๋า' }[id] || 'ไม่มีหมวด');
+const MOVES = [{ id: 'move', name: 'โอนระหว่างกระเป๋า' }, { id: 'paycard', name: 'จ่ายบิลบัตรเครดิต' }, { id: 'save', name: 'เงินออม' }];
+const isMove = (id) => MOVES.some((m) => m.id === id);
+// ปลายทางที่เลือกให้ก่อน ตามชนิดการโอน
+const moveTarget = (id) => (id === 'paycard' ? state.wallets.find((w) => w.card || w.kind === 'card') : id === 'save' ? state.wallets.find((w) => w.kind === 'save') : state.wallets.find((w) => w.id === 'cash'))?.id;
+const catName = (id) => state.cats.find((c) => c.id === id)?.name || MOVES.find((m) => m.id === id)?.name || (id === 'income' ? 'รายรับ' : 'ไม่มีหมวด');
 const walletName = (id) => state.wallets.find((w) => w.id === id)?.name || '-';
 const toAmount = (v) => { const n = Store.round(Number(String(v).replace(/,/g, ''))); return Number.isFinite(n) && n > 0 ? n : null; };
 
@@ -71,7 +75,7 @@ function addTx(t) {
 function txList(list, empty) {
   if (!list.length) return h('small', null, empty);
   return [...list].sort((a, b) => b.date.localeCompare(a.date)).map((t) => h('div', { className: 'row' },
-    h('div', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} · ${t.type === 'move' ? `โอนจาก ${walletName(t.wallet)} ไป ${walletName(t.to)}` : catName(t.cat)}`)),
+    h('div', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} · ${t.type === 'move' ? `${catName(t.cat)} จาก ${walletName(t.wallet)} ไป ${walletName(t.to)}` : catName(t.cat)}`)),
     h('button', { className: 'soft', onclick: () => { editing = t.id; tab = 'add'; render(); } },
       `${{ in: '+', out: '−', move: '⇄ ' }[t.type]}${baht(t.amount)}`)));
 }
@@ -105,7 +109,7 @@ function survivalCard() {
 
 // ตั้งรอบบัตรและยืนยันยอดตามใบแจ้งหนี้
 function cardSettings(w) {
-  if (['cash', 'bank'].includes(w.id) || w.kind === 'bank') return null;
+  if (['cash', 'bank'].includes(w.id) || w.kind === 'bank' || w.kind === 'save') return null;
   const dayInput = (value) => h('input', { inputmode: 'numeric', value: value ? String(value) : '' });
   const close = dayInput(w.card?.close);
   const due = dayInput(w.card?.due);
@@ -343,7 +347,7 @@ function overview() {
 
 function entryForm() {
   const old = state.tx.find((t) => t.id === editing);
-  const type = select([{ id: 'out', name: 'รายจ่าย' }, { id: 'in', name: 'รายรับ' }, { id: 'move', name: 'โอนระหว่างกระเป๋า' }], old?.type || 'out');
+  const type = select([{ id: 'out', name: 'รายจ่าย' }, { id: 'in', name: 'รายรับ' }, ...MOVES], (old?.type === 'move' ? (isMove(old.cat) ? old.cat : 'move') : old?.type) || 'out');
   const amount = h('input', { inputmode: 'decimal', placeholder: '0', value: old ? String(old.amount) : '' });
   const cat = select(state.cats, old?.cat || 'other');
   const note = h('input', {
@@ -366,11 +370,11 @@ function entryForm() {
   const sync = () => {
     catField.hidden = type.value !== 'out';
     sourceField.hidden = type.value !== 'in';
-    toField.hidden = type.value !== 'move';
-    walletField.firstChild.textContent = type.value === 'move' ? 'จากกระเป๋า' : 'กระเป๋า';
+    toField.hidden = !isMove(type.value);
+    walletField.firstChild.textContent = isMove(type.value) ? 'จากกระเป๋า' : 'กระเป๋า';
   };
   type.onchange = () => {
-    if (type.value === 'move' && !old) { wallet.value = 'bank'; to.value = 'cash'; }
+    if (isMove(type.value) && !old) { wallet.value = 'bank'; to.value = moveTarget(type.value) || 'cash'; }
     sync();
   };
   sync();
@@ -407,8 +411,10 @@ function entryForm() {
   const submit = () => {
     const value = toAmount(amount.value);
     if (!value || !date.value) return alert('ใส่ยอดเงินและวันที่ก่อน');
-    if (type.value === 'move' && wallet.value === to.value) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
-    const t = { type: type.value, to: type.value === 'move' ? to.value : null, amount: value, cat: { in: 'income', move: 'move' }[type.value] || cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
+    const move = isMove(type.value);
+    if (move && wallet.value === to.value) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
+    if (type.value === 'paycard' && !state.wallets.some((w) => w.id === to.value && (w.card || w.kind === 'card'))) return alert('เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
+    const t = { type: move ? 'move' : type.value, to: move ? to.value : null, amount: value, cat: move ? type.value : type.value === 'in' ? 'income' : cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
     if (t.type === 'in') { t.source = source.value; t.note ||= source.value; }
     if (t.note && t.type === 'out') state.shops[t.note] = { cat: t.cat };
     if (t.type === 'out' && plan.checked && !planBox.hidden) {
@@ -479,17 +485,20 @@ function slipCard(draft) {
   const sync = () => {
     dup.hidden = !Store.isDuplicate(state, toAmount(draft.amount), draft.date);
     catField.hidden = draft.type !== 'out';
-    toField.hidden = draft.type !== 'move';
+    toField.hidden = !isMove(draft.type);
   };
   const bind = (key, el) => { el.oninput = () => { draft[key] = el.value; sync(); }; return el; };
   catField.append(field('ใช้กับอะไร', bind('cat', select([{ id: '', name: 'เลือกก่อนบันทึก' }, ...state.cats], draft.cat))));
-  toField.append(field('ไปกระเป๋า', bind('to', select(state.wallets, draft.to))));
+  const target = select(state.wallets, draft.to);
+  toField.append(field('ไปกระเป๋า', bind('to', target)));
+  const typeSelect = bind('type', select([{ id: 'out', name: 'รายจ่าย' }, ...MOVES], draft.type));
+  typeSelect.addEventListener('input', () => { if (isMove(typeSelect.value)) { target.value = moveTarget(typeSelect.value) || 'cash'; draft.to = target.value; } });
   sync();
   return card(null,
     h('img', { src: draft.url, className: 'slip', alt: 'สลิป' }),
     draft.warn && h('div', { className: 'bad' }, draft.warn),
     dup,
-    field('ประเภท', bind('type', select([{ id: 'out', name: 'รายจ่าย' }, { id: 'move', name: 'โอนระหว่างกระเป๋า' }], draft.type))),
+    field('ประเภท', typeSelect),
     field('ยอดเงิน (ตรวจกับภาพ)', bind('amount', h('input', { inputmode: 'decimal', value: draft.amount }))),
     field('วันที่', bind('date', h('input', { type: 'date', value: draft.date }))),
     field('รายการ', bind('note', h('input', { value: draft.note }))),
@@ -502,7 +511,8 @@ function slipCard(draft) {
           const value = toAmount(draft.amount);
           if (!value || !draft.date) return alert('ใส่ยอดเงินและวันที่ก่อน');
           const note = draft.note.trim();
-          const move = draft.type === 'move';
+          const move = isMove(draft.type);
+          if (draft.type === 'paycard' && !state.wallets.some((w) => w.id === draft.to && (w.card || w.kind === 'card'))) return alert('เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
           if (!move && !draft.cat) return alert('เลือกว่าใช้กับอะไรก่อนบันทึก');
           if (move && draft.wallet === draft.to) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
           if (Store.isDuplicate(state, value, draft.date) && !confirm('มีรายการยอดและวันที่นี้แล้ว บันทึกซ้ำหรือไม่')) return;
@@ -515,7 +525,7 @@ function slipCard(draft) {
             if (note) state.shops[note] = { cat: draft.cat };
           }
           Store.logSlip(state, today(), draft.read, { amount: value, date: draft.date });
-          addTx({ date: draft.date, amount: value, type: draft.type, to: move ? draft.to : null, cat: move ? 'move' : draft.cat, wallet: draft.wallet, note });
+          addTx({ date: draft.date, amount: value, type: move ? 'move' : draft.type, to: move ? draft.to : null, cat: move ? draft.type : draft.cat, wallet: draft.wallet, note });
           drop(draft);
         },
       }, 'ตรวจแล้ว บันทึก'),
@@ -558,7 +568,7 @@ function wallets() {
         value: w.name,
         onchange: (e) => { if (e.target.value.trim()) { w.name = e.target.value.trim(); save(); } render(); },
       }))),
-      !['cash', 'bank'].includes(w.id) && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
+      !['cash', 'bank'].includes(w.id) && w.kind !== 'save' && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
         className: 'soft', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
       }, 'ลบกระเป๋า'))),
     card('เพิ่มกระเป๋า', field('ประเภท', kind), name, h('div', { className: 'row' }, h('button', {
