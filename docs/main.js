@@ -107,7 +107,8 @@ function cardSettings(w) {
       },
     }, 'บันทึกรอบบัตร'),
   ];
-  if (!w.card) return h('div', null, setup);
+  // บัญชีธนาคารไม่ต้องเห็นช่องบัตร เปิดให้เองเฉพาะกระเป๋าที่ชื่อบอกว่าเป็นบัตร
+  if (!w.card) return h('details', /บัตร|เครดิต|card/i.test(w.name) ? { open: true } : null, h('summary', null, 'เป็นบัตรเครดิต? แตะเพื่อตั้งรอบบัตร'), setup);
   const status = Store.cardStatus(state, w, today());
   const amount = h('input', { inputmode: 'decimal', value: String(status.amount) });
   return h('div', null,
