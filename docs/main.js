@@ -236,11 +236,12 @@ function entryForm() {
   const months = h('input', { inputmode: 'numeric', placeholder: 'เช่น 10' });
   const rate = h('input', { inputmode: 'decimal', value: '0' });
   const number = h('input', { inputmode: 'numeric', value: '1' });
-  const billed = h('input', { type: 'date', value: today() });
+  const billed = h('input', { type: 'date', value: old?.date || today() });
   const preview = h('p', { className: 'good' });
   const planFields = h('div', null, field('จำนวนเดือนทั้งหมด', months), field('ดอกเบี้ยต่อเดือน (%) ถ้าไม่มีใส่ 0', rate),
     field('งวดถัดไปคืองวดที่', number), field('วันที่งวดนั้นขึ้นในใบแจ้งหนี้', billed), preview);
-  const planBox = h('div', null, h('label', null, plan, ' ผ่อนชำระ (ยอดเงินด้านบนคือราคาเต็ม)'), planFields);
+  const planBox = h('div', null, h('label', null, plan, old ? ' เปลี่ยนรายการนี้เป็นผ่อนชำระ (แทนการจ่ายเต็ม)' : ' ผ่อนชำระ (ยอดเงินด้านบนคือราคาเต็ม)'), planFields);
+  const isCard = () => Boolean(state.wallets.find((w) => w.id === wallet.value)?.card);
   const readPlan = () => {
     const price = toAmount(amount.value);
     const [n, k, percent] = [Number(months.value), Number(number.value), Number(rate.value || 0)];
@@ -248,7 +249,8 @@ function entryForm() {
     return ok ? { price, months: n, no: k, rate: percent } : null;
   };
   const showPlan = () => {
-    planBox.hidden = Boolean(old) || type.value !== 'out';
+    // รายการที่จดแล้วเปลี่ยนเป็นผ่อนได้เฉพาะรายจ่ายบัตรที่ไม่ใช่รายการเกิดซ้ำ
+    planBox.hidden = type.value !== 'out' || Boolean(old && (old.recurring || !isCard()));
     planFields.hidden = !plan.checked;
     const v = readPlan();
     if (!v) { preview.textContent = 'ใส่ราคา จำนวนเดือน และงวดให้ครบ'; return; }
@@ -258,6 +260,7 @@ function entryForm() {
   };
   for (const el of [plan, amount, months, rate, number, billed]) el.addEventListener('input', showPlan);
   type.addEventListener('change', showPlan);
+  wallet.addEventListener('change', showPlan);
   showPlan();
   const submit = () => {
     const value = toAmount(amount.value);
@@ -265,11 +268,12 @@ function entryForm() {
     if (type.value === 'move' && wallet.value === to.value) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
     const t = { type: type.value, to: type.value === 'move' ? to.value : null, amount: value, cat: { in: 'income', move: 'move' }[type.value] || cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
     if (t.note && t.type === 'out') state.shops[t.note] = { cat: t.cat };
-    if (!old && t.type === 'out' && plan.checked) {
+    if (t.type === 'out' && plan.checked && !planBox.hidden) {
       const v = readPlan();
       if (!v) return alert('ใส่จำนวนเดือน งวด และอัตราดอกเบี้ยให้ถูกต้อง');
       if (!state.wallets.find((w) => w.id === t.wallet)?.card) return alert('ผ่อนชำระต้องเลือกกระเป๋าบัตรเครดิตที่บันทึกรอบบัตรแล้ว');
       const x = Store.installment(v.price, v.months, v.rate);
+      if (old) state.tx = state.tx.filter((x) => x !== old);
       state.recurring.push({ id: Store.newId(), name: t.note || catName(t.cat), type: 'out', cat: t.cat, wallet: t.wallet, ...v, amount: x.amount, next: billed.value, day: Number(billed.value.slice(8)) });
       Store.postRecurring(state, today());
       save();
