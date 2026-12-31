@@ -106,3 +106,20 @@ test('spending pattern appears after 30 days and its report has no shop names', 
   assert.ok(Store.advice(found).some((t) => t.includes('อื่น ๆ')));
   assert.ok(!Store.report(found).includes('ร้านลับ'));
 });
+
+test('survival subtracts card debt and upcoming bills from money in hand', () => {
+  const s = Store.newState();
+  s.paydays = days; // เหลือ 29 วันนับจาก 24 ม.ค.
+  assert.strictEqual(Store.survival(s, '2030-01-24').ready, false);
+  s.wallets[1].opening = 10000;
+  s.wallets.push({ id: 'card', name: 'card', opening: -3000 });
+  s.recurring.push({ id: 'r', name: 'x', amount: 1200, type: 'out', cat: 'home', wallet: 'bank', next: '2030-02-01', day: 1 });
+  const v = Store.survival(s, '2030-01-24');
+  assert.deepStrictEqual([v.money, v.debt, v.upcoming, v.real, v.perDay, v.level], [10000, 3000, 1200, 5800, 200, 'ok']);
+  s.cats[0].budget = 9000;
+  assert.strictEqual(Store.survival(s, '2030-01-24').level, 'budget');
+  s.wallets[2].opening = -9500;
+  assert.strictEqual(Store.survival(s, '2030-01-24').level, 'short');
+  s.wallets[2].opening = -12000;
+  assert.strictEqual(Store.survival(s, '2030-01-24').level, 'debt');
+});

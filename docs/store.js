@@ -76,7 +76,7 @@
     const income = sum(state.tx.filter((t) => t.type === 'in' && t.date >= c.start && t.date <= c.end));
     // เตือนเฉพาะเมื่อจดรายรับของรอบนี้แล้ว
     const overIncome = income > 0 && budget > income ? round(budget - income) : 0;
-    return { ...c, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+    return { ...c, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
   }
 
   // งบที่แนะนำ: เฉลี่ยจากรอบที่จดครบ ไม่เกิน 3 รอบ ถ้ายังไม่มีใช้ข้อมูลอย่างน้อย 14 วันมาประมาณ ปัดขึ้นเป็นหลักร้อย
@@ -168,6 +168,22 @@
     ].join('\n');
   }
 
+  // แผงอยู่รอด: เงินจริง = กระเป๋าที่เป็นบวก ลบหนี้ (กระเป๋าที่ติดลบ) ลบรายจ่ายประจำก่อนเงินออก
+  function survival(state, today) {
+    const balances = state.wallets.map((w) => balance(state, w));
+    const money = round(balances.filter((b) => b > 0).reduce((a, b) => a + b, 0));
+    const debt = round(-balances.filter((b) => b < 0).reduce((a, b) => a + b, 0));
+    const ready = state.wallets.some((w) => w.opening !== 0) || state.tx.some((t) => t.type === 'in');
+    const s = summary(state, today);
+    const real = round(money - debt - s.upcoming);
+    const perDay = Math.floor(real / s.daysLeft);
+    let level = 'ok';
+    if (debt > money) level = 'debt';
+    else if (real < 0) level = 'short';
+    else if (s.budget && real < s.left) level = 'budget';
+    return { ready, money, debt, upcoming: s.upcoming, real, perDay, daysLeft: s.daysLeft, level };
+  }
+
   function postRecurring(state, today) {
     let added = 0;
     for (const r of state.recurring) {
@@ -225,7 +241,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, suggestBudgets, insights, advice, report, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, cycle, summary, suggestBudgets, insights, advice, report, survival, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

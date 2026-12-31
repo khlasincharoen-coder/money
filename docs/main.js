@@ -64,6 +64,23 @@ function txList(list, empty) {
 const overText = (s) => s.overIncome
   ? `งบรวม ${baht(s.budget)} เกินรายรับที่จดในรอบนี้ (${baht(s.income)}) อยู่ ${baht(s.overIncome)} บาท` : '';
 
+const SURVIVAL_TEXT = {
+  debt: 'หนี้บัตรมากกว่าเงินที่มีตอนนี้ จ่ายเต็มยอดยังไม่ได้ ควรหยุดรูดบัตรก่อน และดูวันครบกำหนดในใบแจ้งหนี้',
+  short: 'ถ้าจ่ายบัตรเต็มยอด เงินจะไม่พอรายการประจำก่อนเงินออก ควรงดรายจ่ายที่เลื่อนได้',
+  budget: 'เงินจริงมีน้อยกว่างบที่เหลือ ให้ยึดตัวเลขในแผงนี้แทนงบ',
+  ok: 'จ่ายบัตรเต็มยอดได้ ถ้าใช้ไม่เกินตัวเลขนี้',
+};
+
+function survivalCard() {
+  const v = Store.survival(state, today());
+  if (!v.ready) return card('อยู่รอดถึงเงินออก', h('small', null, 'ใส่ยอดตั้งต้นของเงินสด บัญชี และบัตรเครดิต (ใส่ติดลบ) ที่หน้ากระเป๋าก่อน'));
+  const line = (label, value) => h('div', { className: 'row' }, label, h('b', null, baht(value)));
+  return card('อยู่รอดถึงเงินออก',
+    line('เงินที่มี', v.money), line('หักหนี้บัตร', v.debt), line('หักรายการประจำที่จะถึง', v.upcoming), line('เงินจริงที่เหลือ', v.real),
+    v.real > 0 ? h('p', null, `ใช้ได้เฉลี่ยวันละ ${baht(v.perDay)} บาท อีก ${v.daysLeft} วัน`) : null,
+    h('div', { className: v.level === 'ok' ? 'good' : 'bad' }, SURVIVAL_TEXT[v.level]));
+}
+
 function home() {
   const s = Store.summary(state, today());
   const quick = state.quick.map((q) => h('button', {
@@ -81,6 +98,7 @@ function home() {
   const note = { none: 'ยังไม่ได้ใส่วันเงินออก จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินออกครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินออกแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
+    survivalCard(),
     card('จดด่วน', quick.length ? h('div', { className: 'chips' }, quick) : h('small', null, 'เพิ่มปุ่มได้ที่หน้าตั้งค่า')),
     Store.insights(state, today()).ready && card(null, h('button', { className: 'soft', onclick: () => go('overview') }, 'สรุปรูปแบบการใช้ 30 วันพร้อมแล้ว')),
     message && card(null, h('div', { className: 'good' }, message)),
