@@ -48,6 +48,9 @@
     return { start, end: addDays(addMonth(start, 1), -1), guessed: 'end' };
   }
 
+  // งบก้อนเดียวรวมทุกช่องทางจ่าย ข้อมูลเก่าที่ตั้งงบรายหมวดไว้ใช้ผลรวมจนกว่าจะตั้งงบรวม
+  const totalBudget = (state) => state.totalBudget ?? round(state.cats.reduce((t, x) => t + x.budget, 0));
+
   function summary(state, today) {
     const c = cycle(state.paydays, today);
     const out = state.tx.filter((t) => t.type === 'out' && t.date >= c.start && t.date <= c.end);
@@ -60,7 +63,7 @@
       if (r.type !== 'out') continue;
       for (let d = r.next; d <= c.end; d = addMonth(d, 1, r.day)) if (d > today) upcoming += r.amount;
     }
-    const budget = round(state.cats.reduce((t, x) => t + x.budget, 0));
+    const budget = totalBudget(state);
     const daysLeft = daysBetween(today, c.end) + 1;
     const daysGone = daysBetween(c.start, today) + 1;
     const daily = sum(out.filter((t) => t.date <= today && !t.recurring)) / daysGone;
@@ -288,7 +291,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, suggestBudgets, insights, advice, report, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

@@ -171,10 +171,8 @@ function insightCard() {
 function overview() {
   const now = today();
   const s = Store.summary(state, now);
-  const cats = s.cats.filter((c) => c.budget || c.used).map((c) => h('div', null,
-    h('div', { className: 'row' }, h('span', null, c.name), h('span', null, c.budget ? `${baht(c.used)} / ${baht(c.budget)}` : baht(c.used))),
-    c.budget ? h('div', { className: 'bar' }, h('i', { className: c.used > c.budget ? 'over' : '', style: `width:${Math.min(100, (c.used / c.budget) * 100)}%` })) : null,
-    h('small', null, `เฉลี่ยวันละ ${baht(c.average)}`)));
+  const cats = s.cats.filter((c) => c.used).sort((a, b) => b.used - a.used)
+    .map((c) => h('div', { className: 'row' }, h('span', null, c.name), h('span', null, baht(c.used))));
   const [y, m] = month.split('-').map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -189,12 +187,13 @@ function overview() {
   return [
     card('รอบนี้',
       h('div', { className: 'row' }, 'ใช้ไปแล้ว', h('b', null, baht(s.spent))),
-      h('div', { className: 'row' }, 'งบรวม', h('b', null, baht(s.budget))),
+      h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, baht(s.budget))),
+      s.budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
       h('div', { className: 'row' }, 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: s.budget && s.forecast > s.budget ? 'bad' : '' }, baht(s.forecast))),
       s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),
     insightCard(),
-    card('งบแต่ละหมวด', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
+    card('ใช้ไปกับอะไร', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
     card('ปฏิทิน',
       h('div', { className: 'row' }, h('button', { className: 'soft', onclick: move(-1) }, '‹'),
         h('b', null, new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })),
@@ -425,23 +424,23 @@ function proposalCard() {
       },
     }, 'ดูงบที่แนะนำ'));
   }
-  const total = h('b');
+  const suggested = Store.round(Object.values(proposal.amounts).reduce((a, b) => a + b, 0));
+  const amount = h('input', { inputmode: 'decimal', 'aria-label': 'งบที่แนะนำ', value: String(suggested) });
   const warn = h('div', { className: 'bad' });
   const sync = () => {
-    const budget = state.cats.reduce((t, c) => t + (c.id in proposal.amounts ? toAmount(proposal.amounts[c.id]) || 0 : c.budget), 0);
-    total.textContent = baht(Store.round(budget));
+    const budget = toAmount(amount.value) || 0;
     warn.textContent = s.income && budget > s.income ? `เกินรายรับที่จดในรอบนี้ ${baht(Store.round(budget - s.income))} บาท` : '';
   };
-  const rows = state.cats.filter((c) => c.id in proposal.amounts).map((c) => h('div', { className: 'row' },
-    h('span', null, c.name, h('small', null, `งบเดิม ${baht(c.budget)}`)),
-    h('input', { inputmode: 'decimal', style: 'max-width:8rem', 'aria-label': 'งบที่แนะนำ ' + c.name, value: String(proposal.amounts[c.id]), oninput: (e) => { proposal.amounts[c.id] = e.target.value; sync(); } })));
+  amount.oninput = sync;
   sync();
   return card('งบที่แนะนำ',
     h('small', null, proposal.cycles ? `เฉลี่ยจาก ${proposal.cycles} รอบที่จดครบ` : `ประมาณจากข้อมูล ${proposal.have} วัน ยังคลาดได้มาก โดยเฉพาะถ้ามีของชิ้นใหญ่`),
-    rows, h('div', { className: 'row' }, 'งบรวมหลังยืนยัน', total), warn,
+    field(`งบรอบนี้ (งบเดิม ${baht(s.budget)})`, amount), warn,
     h('div', { className: 'row' }, h('button', {
       onclick: () => {
-        state.cats.forEach((c) => { if (c.id in proposal.amounts) c.budget = toAmount(proposal.amounts[c.id]) || 0; });
+        const value = toAmount(amount.value);
+        if (!value) return alert('ใส่ยอดงบก่อน');
+        state.totalBudget = value;
         proposal = null;
         save();
         render();
@@ -469,9 +468,12 @@ function settings() {
       }, 'เพิ่มวัน')),
     proposalCard(),
     card('งบต่อรอบ',
-      state.cats.map((c) => h('div', { className: 'row' }, h('span', null, c.name),
-        h('input', { inputmode: 'decimal', style: 'max-width:8rem', 'aria-label': 'งบ ' + c.name, value: c.budget ? String(c.budget) : '', onchange: (e) => { c.budget = toAmount(e.target.value) || 0; save(); render(); } }))),
-      h('div', { className: 'row' }, 'งบรวม', h('b', null, baht(state.cats.reduce((t, c) => t + c.budget, 0)))),
+      field('งบใช้จ่ายทั้งหมดต่อรอบ (รวมเงินสด โอน บัตรเครดิต และงวดผ่อน)', h('input', {
+        inputmode: 'decimal', value: Store.totalBudget(state) ? String(Store.totalBudget(state)) : '',
+        onchange: (e) => { state.totalBudget = toAmount(e.target.value) || 0; save(); render(); },
+      }))),
+    card('หมวด',
+      h('small', null, state.cats.map((c) => c.name).join(', ')),
       h('div', { className: 'row' }, newCat, h('button', {
         onclick: () => { if (newCat.value.trim()) { state.cats.push({ id: Store.newId(), name: newCat.value.trim(), budget: 0 }); save(); render(); } },
       }, 'เพิ่ม'))),

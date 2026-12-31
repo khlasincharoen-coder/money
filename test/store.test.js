@@ -135,3 +135,14 @@ test('a bill due after the next payday is left to next salary', () => {
   const v = Store.survival(s, '2030-01-20'); // รอบเงินก่อน 24 ม.ค. ครบกำหนด 1 ก.พ.
   assert.deepStrictEqual([v.bill, v.next, v.real], [0, 500, 100]);
 });
+
+test('one total budget covers every way of paying', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.cats[0].budget = 100;
+  assert.strictEqual(Store.summary(s, '2030-01-24').budget, 100);
+  s.totalBudget = 2900;
+  s.tx.push(tx('2030-01-24', 10), tx('2030-01-24', 20, { wallet: 'bank' }), tx('2030-01-24', 30, { wallet: 'card', cat: 'shop' }));
+  const v = Store.summary(s, '2030-01-24');
+  assert.deepStrictEqual([v.budget, v.spent, v.todayLeft], [2900, 60, 40]);
+});
