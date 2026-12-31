@@ -1,0 +1,52 @@
+const $ = (id) => document.getElementById(id);
+const showSpoken = (r) => `ชื่อ: ${r.name || '-'}\nยอด: ${r.amount ?? 'ไม่พบ'}\nหมวด: ${r.category}`;
+const showSlip = (r) => `ยอด: ${r.amount ?? 'ไม่พบ'}\nวันที่: ${r.date ?? 'ไม่พบ'}`;
+
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+$('mode').textContent = standalone ? 'กำลังเปิดจากหน้าจอโฮม' : 'กำลังเปิดในเบราว์เซอร์ (ลองจากหน้าจอโฮมด้วย)';
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+$('talk').onclick = () => {
+  if (!Recognition) { $('talkOut').textContent = 'ใช้ไม่ได้: เครื่องนี้ไม่เปิดให้หน้าเว็บรับเสียง'; return; }
+  const rec = new Recognition();
+  rec.lang = 'th-TH';
+  let done = false;
+  const finish = (message) => { done = true; clearTimeout(timer); $('talkOut').textContent = message; };
+  const timer = setTimeout(() => { finish('ใช้ไม่ได้: รอ 12 วินาทีแล้วไม่ได้ข้อความ'); rec.abort(); }, 12000);
+  rec.onresult = (e) => {
+    const heard = e.results[0][0].transcript;
+    finish(`ได้ยิน: ${heard}\n${showSpoken(Parse.parseSpoken(heard))}`);
+  };
+  rec.onerror = (e) => { if (!done) finish(`ใช้ไม่ได้: ${e.error}`); };
+  rec.onend = () => { if (!done) finish('ใช้ไม่ได้: จบโดยไม่ได้ข้อความ'); };
+  $('talkOut').textContent = 'กำลังฟัง...';
+  try { rec.start(); } catch (e) { finish(`ใช้ไม่ได้: ${e.message}`); }
+};
+
+$('typed').oninput = (e) => { $('typedOut').textContent = showSpoken(Parse.parseSpoken(e.target.value)); };
+$('pasted').oninput = (e) => { $('pastedOut').textContent = showSlip(Parse.parseSlip(e.target.value)); };
+
+let workerPromise;
+const getWorker = () => (workerPromise ||= Tesseract.createWorker(['tha', 'eng'], 1, {
+  workerPath: new URL('vendor/worker.min.js', location.href).href,
+  corePath: new URL('vendor', location.href).href,
+  langPath: new URL('vendor/lang', location.href).href,
+  workerBlobURL: false,
+}).catch((e) => { workerPromise = null; throw e; }));
+
+$('slip').onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('slipOut').textContent = 'กำลังอ่าน...';
+  $('slipRaw').textContent = '';
+  const start = Date.now();
+  try {
+    const worker = await getWorker();
+    const { data } = await worker.recognize(file);
+    $('slipRaw').textContent = data.text;
+    $('slipOut').textContent = `${showSlip(Parse.parseSlip(data.text))}\nใช้เวลา ${((Date.now() - start) / 1000).toFixed(1)} วินาที`;
+  } catch (err) {
+    $('slipOut').textContent = `อ่านไม่สำเร็จ: ${err.message || err}`;
+  }
+  e.target.value = '';
+};
