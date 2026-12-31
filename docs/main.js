@@ -125,6 +125,33 @@ function cardSettings(w) {
     h('details', null, h('summary', null, 'แก้รอบบัตร'), setup));
 }
 
+function setBudget(value) {
+  state.totalBudget = value;
+  state.budgetCycle = Store.cycle(state.paydays, today()).start;
+  save();
+}
+
+function budgetCard() {
+  const found = Store.budgetPlan(state, today());
+  if (!found) return null;
+  const bill = h('input', { inputmode: 'decimal', value: String(found.bill) });
+  const amount = h('input', { inputmode: 'decimal', value: String(found.budget) });
+  bill.oninput = () => { amount.value = String(Math.max(0, Store.round(found.income - (toAmount(bill.value) || 0)))); };
+  return card('งบของรอบนี้',
+    h('div', { className: 'row' }, 'รายรับที่จดในรอบนี้', h('b', null, baht(found.income))),
+    field('หัก บิลบัตรที่จ่ายจากเงินก้อนนี้ (ไม่มีใส่ 0)', bill),
+    field('งบที่เสนอ (แก้ได้)', amount),
+    h('button', {
+      onclick: () => {
+        const value = toAmount(amount.value);
+        if (!value) return alert('ใส่ยอดงบก่อน');
+        setBudget(value);
+        message = `ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`;
+        render();
+      },
+    }, 'ยืนยันงบ'));
+}
+
 function home() {
   const s = Store.summary(state, today());
   const quick = state.quick.map((q) => h('button', {
@@ -136,13 +163,14 @@ function home() {
     },
   }, `${q.name} ${baht(q.amount)}`));
   const head = s.todayLeft === null
-    ? [h('p', null, 'ยังไม่ได้ตั้งงบ'), h('button', { onclick: () => go('settings') }, 'ตั้งงบ')]
+    ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), h('button', { className: 'soft', onclick: () => go('settings') }, 'ตั้งงบเอง')]
     : [h('div', null, 'วันนี้ใช้ได้อีก'), h('div', { className: 'big ' + (s.todayLeft < 0 ? 'bad' : 'good') }, baht(s.todayLeft) + ' บาท'),
       h('div', null, `เฉลี่ยจากงบ ใช้ได้วันละ ${baht(s.perDay)} บาท ถึง ${thai(s.end)}`),
       h('small', null, `เหลือ ${baht(s.left)} บาท สำหรับ ${s.daysLeft} วัน` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : ''))];
   const note = { none: 'ยังไม่ได้ใส่วันเงินออก จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินออกครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินออกแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
+    budgetCard(),
     survivalCard(),
     card('จดด่วน', quick.length ? h('div', { className: 'chips' }, quick) : h('small', null, 'เพิ่มปุ่มได้ที่หน้าตั้งค่า')),
     Store.insights(state, today()).ready && card(null, h('button', { className: 'soft', onclick: () => go('overview') }, 'สรุปรูปแบบการใช้ 30 วันพร้อมแล้ว')),
@@ -527,9 +555,8 @@ function proposalCard() {
       onclick: () => {
         const value = toAmount(amount.value);
         if (!value) return alert('ใส่ยอดงบก่อน');
-        state.totalBudget = value;
+        setBudget(value);
         proposal = null;
-        save();
         render();
       },
     }, 'ยืนยันใช้งบนี้'), h('button', { className: 'soft', onclick: () => { proposal = null; render(); } }, 'ยกเลิก')));
@@ -556,8 +583,8 @@ function settings() {
     proposalCard(),
     card('งบต่อรอบ',
       field('งบใช้จ่ายทั้งหมดต่อรอบ (รวมเงินสด โอน บัตรเครดิต และงวดผ่อน)', h('input', {
-        inputmode: 'decimal', value: Store.totalBudget(state) ? String(Store.totalBudget(state)) : '',
-        onchange: (e) => { state.totalBudget = toAmount(e.target.value) || 0; save(); render(); },
+        inputmode: 'decimal', value: Store.summary(state, today()).budget ? String(Store.summary(state, today()).budget) : '',
+        onchange: (e) => { setBudget(toAmount(e.target.value) || 0); render(); },
       }))),
     card('หมวด',
       h('small', null, state.cats.map((c) => c.name).join(', ')),
@@ -603,4 +630,5 @@ function refresh() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'home') { refresh(); render(); } });
 navigator.storage?.persist?.();
 refresh();
+if (state.totalBudget && !state.budgetCycle) setBudget(state.totalBudget);
 render();

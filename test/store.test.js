@@ -176,3 +176,19 @@ test('planner suggests converting the largest card items when next salary is sho
   assert.strictEqual(Store.judge({ ...found, free: 500 }, 400, 3, 1).choice, 'full');
   assert.strictEqual(Store.summary(s, '2030-01-25').perDay, Math.floor((14000 - 9600) / 28));
 });
+
+test('budget belongs to one cycle and is proposed from income minus the card bill', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.totalBudget = 4000;
+  s.budgetCycle = '2029-12-25';
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  assert.strictEqual(Store.summary(s, '2030-01-26').budget, 0);
+  assert.strictEqual(Store.budgetPlan(s, '2030-01-26'), null);
+  s.tx.push(tx('2030-01-10', 3000, { wallet: 'card' }), tx('2030-01-26', 10000, { type: 'in', cat: 'income', wallet: 'bank' }));
+  assert.deepStrictEqual(Store.budgetPlan(s, '2030-01-26'), { start: '2030-01-24', income: 10000, bill: 3000, budget: 7000 });
+  s.tx.push(tx('2030-01-27', 3000, { type: 'move', wallet: 'bank', to: 'card', cat: undefined }));
+  assert.strictEqual(Store.budgetPlan(s, '2030-01-28').bill, 3000);
+  s.budgetCycle = '2030-01-24';
+  assert.strictEqual(Store.summary(s, '2030-01-28').budget, 4000);
+});
