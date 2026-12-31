@@ -223,3 +223,16 @@ test('slip log counts saved slips and keeps only the corrected amount and date',
   Store.logSlip(s, '2030-01-25', { amount: '', date: '2030-01-24' }, { amount: 50, date: '2030-01-25' });
   assert.strictEqual(Store.slipReport(s), 'สลิปที่บันทึก 2 ใบ ต้องแก้ 1 ใบ\n2030-01-25: ยอดเงิน อ่านได้ "ไม่ได้เลย" แก้เป็น "50", วันที่ อ่านได้ "2030-01-24" แก้เป็น "2030-01-25"');
 });
+
+test('installments use the credit limit at full price and free it as bills are paid', () => {
+  const s = Store.newState();
+  const card = { id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1, limit: 50000 } };
+  s.wallets.push(card);
+  s.recurring.push({ id: 'p', name: 'x', type: 'out', cat: 'shop', wallet: 'card', price: 12000, months: 10, no: 1, rate: 1, amount: 1320, next: '2030-01-20', day: 20 });
+  assert.deepStrictEqual(Store.credit(s, card, '2030-01-19'), { limit: 50000, principal: 12000, interest: 1200, other: 0, left: 36800 });
+  Store.postRecurring(s, '2030-01-20');
+  assert.deepStrictEqual(Store.credit(s, card, '2030-01-21'), { limit: 50000, principal: 12000, interest: 1200, other: 0, left: 36800 });
+  assert.strictEqual(Store.credit(s, card, '2030-02-18').principal, 12000);
+  s.tx.push(tx('2030-02-19', 1320, { type: 'move', wallet: 'bank', to: 'card' }));
+  assert.deepStrictEqual(Store.credit(s, card, '2030-02-19'), { limit: 50000, principal: 10800, interest: 1080, other: 0, left: 38120 });
+});

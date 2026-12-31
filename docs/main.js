@@ -127,7 +127,16 @@ function cardSettings(w) {
   if (!w.card) return h('details', /บัตร|เครดิต|card/i.test(w.name) ? { open: true } : null, h('summary', null, 'เป็นบัตรเครดิต? แตะเพื่อตั้งรอบบัตร'), setup);
   const status = Store.cardStatus(state, w, today());
   const amount = h('input', { inputmode: 'decimal', value: String(status.amount) });
+  const room = Store.credit(state, w, today());
+  const line = (label, value, cls) => h('div', { className: 'row' }, label, h('b', { className: cls || '' }, baht(value)));
   return h('div', null,
+    room.limit ? line('วงเงินที่เหลือ', room.left, room.left < 0 ? 'bad' : 'good') : null,
+    room.limit ? line('วงเงินทั้งหมด', room.limit) : null,
+    room.principal || room.interest ? [line('ใช้ไปกับรายการผ่อน', room.principal), line('ดอกเบี้ยผ่อนที่ยังต้องจ่าย', room.interest), line('รายการอื่นที่ยังไม่จ่าย', room.other)] : null,
+    field('วงเงินบัตรทั้งหมด (พิมพ์แล้วแตะที่ว่าง)', h('input', {
+      inputmode: 'decimal', value: room.limit ? String(room.limit) : '',
+      onchange: (e) => { w.card.limit = toAmount(e.target.value) || 0; save(); render(); },
+    })),
     h('p', null, `ใบแจ้งหนี้ตัดรอบ ${thai(status.closed)} จ่ายภายใน ${thai(status.due)} ยังค้าง ${baht(status.remaining)} รูดหลังตัดรอบ ${baht(status.unbilled)}`),
     h('small', { className: status.confirmed ? 'good' : 'bad' }, status.confirmed ? 'ยืนยันยอดใบแจ้งหนี้แล้ว' : 'ยังไม่ได้ยืนยัน ตอนนี้ใช้ยอดที่แอปคิดจากรายการที่จด'),
     field('ยอดตามใบแจ้งหนี้ (ก่อนหักที่จ่าย)', amount),

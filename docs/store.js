@@ -248,6 +248,32 @@
     return { closed, due: dueDate, amount, confirmed, remaining, unbilled: Math.max(0, round(owed - remaining)) };
   }
 
+  // วงเงินบัตร: ราคาผ่อนใช้วงเงินตั้งแต่แรก และคืนเมื่อจ่ายบิล ดอกเบี้ยที่ยังต้องจ่ายหักด้วยเพื่อไม่ให้ดูเหลือเกินจริง
+  function credit(state, w, today) {
+    const c = cardStatus(state, w, today);
+    const owed = round(c.remaining + c.unbilled);
+    // งวดที่ลงบัตรแล้วแต่ยังไม่จ่าย: หลังตัดรอบล่าสุด และของรอบก่อนถ้าบิลยังค้าง
+    const since = c.remaining > 0 ? addMonth(c.closed.slice(0, 8) + '01', -1, w.card.close) : c.closed;
+    const posted = (kind) => sum(state.tx.filter((t) => t.plan === kind && t.wallet === w.id && t.date > since && t.date <= today));
+    const postedPrincipal = Math.min(posted('principal'), owed);
+    const postedInterest = Math.min(posted('interest'), round(owed - postedPrincipal));
+    let principal = postedPrincipal;
+    let interest = postedInterest;
+    let later = 0;
+    for (const r of state.recurring) {
+      if (!r.months || r.wallet !== w.id) continue;
+      const plan = installment(r.price, r.months, r.rate);
+      const coming = round(r.price - plan.principal * (r.no - 1));
+      const fee = plan.interest * (r.months - r.no + 1);
+      principal += coming;
+      interest += fee;
+      later += coming + fee;
+    }
+    const other = round(owed - postedPrincipal - postedInterest);
+    const limit = w.card.limit || 0;
+    return { limit, principal: round(principal), interest: round(interest), other, left: limit ? round(limit - owed - later) : null };
+  }
+
   // แผงอยู่รอด: เงินที่มี ลบบิลบัตรที่ครบกำหนดก่อนเงินออก ลบรายจ่ายประจำ (ที่ไม่ได้ตัดบัตร) ก่อนเงินออก
   function survival(state, today) {
     const s = summary(state, today);
@@ -381,8 +407,8 @@
         if (r.months) {
           const plan = installment(r.price, r.months, r.rate);
           const label = `งวด ${r.no}/${r.months}`;
-          state.tx.push({ ...entry, id: newId(), amount: r.no === r.months ? plan.last : plan.principal, note: `${r.name} ${label}` });
-          if (plan.interest) state.tx.push({ ...entry, id: newId(), amount: plan.interest, note: `ดอกเบี้ย ${r.name} ${label}` });
+          state.tx.push({ ...entry, id: newId(), amount: r.no === r.months ? plan.last : plan.principal, note: `${r.name} ${label}`, plan: 'principal' });
+          if (plan.interest) state.tx.push({ ...entry, id: newId(), amount: plan.interest, note: `ดอกเบี้ย ${r.name} ${label}`, plan: 'interest' });
           r.no++;
         } else state.tx.push({ ...entry, id: newId(), amount: r.amount, note: r.name });
         r.next = addMonth(r.next, 1, r.day);
@@ -438,7 +464,7 @@
     return data;
   }
 
-  const api = { newState, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);
