@@ -75,7 +75,7 @@ const SURVIVAL_TEXT = {
 
 function survivalCard() {
   const v = Store.survival(state, today());
-  if (!v.ready) return card('อยู่รอดถึงเงินออก', h('small', null, 'ใส่ยอดตั้งต้นของเงินสด บัญชี และบัตรเครดิต (ใส่ติดลบ) ที่หน้ากระเป๋าก่อน'));
+  if (!v.ready) return card('อยู่รอดถึงเงินออก', h('small', null, 'ใส่ยอดจริงของเงินสด บัญชี และบัตรเครดิต (ใส่ติดลบ) ที่หน้ากระเป๋าก่อน'));
   const line = (label, value) => h('div', { className: 'row' }, label, h('b', null, baht(value)));
   return card('อยู่รอดถึงเงินออก',
     line('เงินที่มี', v.money),
@@ -354,7 +354,17 @@ function wallets() {
     card('รวมทุกกระเป๋า', h('div', { className: 'big' }, baht(Store.round(total)))),
     ...state.wallets.map((w) => card(w.name,
       h('div', { className: 'big' }, baht(Store.balance(state, w))),
-      field('ยอดตั้งต้น (ถ้าเป็นหนี้ ใส่เครื่องหมายลบนำหน้า)', h('input', { value: String(w.opening), onchange: (e) => { w.opening = Number(e.target.value.replace(/,/g, '')) || 0; save(); render(); } })),
+      field('ยอดจริงตอนนี้ (ถ้าเป็นหนี้ ใส่เครื่องหมายลบนำหน้า)', h('input', {
+        value: String(Store.balance(state, w)),
+        onchange: (e) => {
+          const actual = Number(e.target.value.replace(/,/g, ''));
+          if (!e.target.value.trim() || !Number.isFinite(actual)) return render();
+          // ปรับยอดตั้งต้นให้ยอดคงเหลือเท่ากับยอดจริง รายการที่จดไว้แล้วจึงไม่ถูกหักซ้ำ
+          w.opening = Store.round(actual - (Store.balance(state, w) - w.opening));
+          save();
+          render();
+        },
+      })),
       cardSettings(w),
       !['cash', 'bank'].includes(w.id) && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
         className: 'soft', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
