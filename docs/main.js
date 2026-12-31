@@ -232,12 +232,50 @@ function entryForm() {
     sync();
   };
   sync();
+  const plan = h('input', { type: 'checkbox', style: 'width:auto' });
+  const months = h('input', { inputmode: 'numeric', placeholder: 'เช่น 10' });
+  const rate = h('input', { inputmode: 'decimal', value: '0' });
+  const number = h('input', { inputmode: 'numeric', value: '1' });
+  const billed = h('input', { type: 'date', value: today() });
+  const preview = h('p', { className: 'good' });
+  const planFields = h('div', null, field('จำนวนเดือนทั้งหมด', months), field('ดอกเบี้ยต่อเดือน (%) ถ้าไม่มีใส่ 0', rate),
+    field('งวดถัดไปคืองวดที่', number), field('วันที่งวดนั้นขึ้นในใบแจ้งหนี้', billed), preview);
+  const planBox = h('div', null, h('label', null, plan, ' ผ่อนชำระ (ยอดเงินด้านบนคือราคาเต็ม)'), planFields);
+  const readPlan = () => {
+    const price = toAmount(amount.value);
+    const [n, k, percent] = [Number(months.value), Number(number.value), Number(rate.value || 0)];
+    const ok = price && Number.isInteger(n) && n >= 2 && n <= 120 && Number.isInteger(k) && k >= 1 && k <= n && percent >= 0 && percent < 10 && billed.value;
+    return ok ? { price, months: n, no: k, rate: percent } : null;
+  };
+  const showPlan = () => {
+    planBox.hidden = Boolean(old) || type.value !== 'out';
+    planFields.hidden = !plan.checked;
+    const v = readPlan();
+    if (!v) { preview.textContent = 'ใส่ราคา จำนวนเดือน และงวดให้ครบ'; return; }
+    const x = Store.installment(v.price, v.months, v.rate);
+    const lastDate = Store.addMonth(billed.value, v.months - v.no, Number(billed.value.slice(8)));
+    preview.textContent = `เดือนละ ${baht(x.amount)} บาท (เงินต้น ${baht(x.principal)} ดอกเบี้ย ${baht(x.interest)}) ดอกเบี้ยรวม ${baht(Store.round(x.interest * v.months))} งวดสุดท้าย ${thai(lastDate)}`;
+  };
+  for (const el of [plan, amount, months, rate, number, billed]) el.addEventListener('input', showPlan);
+  type.addEventListener('change', showPlan);
+  showPlan();
   const submit = () => {
     const value = toAmount(amount.value);
     if (!value || !date.value) return alert('ใส่ยอดเงินและวันที่ก่อน');
     if (type.value === 'move' && wallet.value === to.value) return alert('เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
     const t = { type: type.value, to: type.value === 'move' ? to.value : null, amount: value, cat: { in: 'income', move: 'move' }[type.value] || cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
     if (t.note && t.type === 'out') state.shops[t.note] = { cat: t.cat };
+    if (!old && t.type === 'out' && plan.checked) {
+      const v = readPlan();
+      if (!v) return alert('ใส่จำนวนเดือน งวด และอัตราดอกเบี้ยให้ถูกต้อง');
+      if (!state.wallets.find((w) => w.id === t.wallet)?.card) return alert('ผ่อนชำระต้องเลือกกระเป๋าบัตรเครดิตที่บันทึกรอบบัตรแล้ว');
+      const x = Store.installment(v.price, v.months, v.rate);
+      state.recurring.push({ id: Store.newId(), name: t.note || catName(t.cat), type: 'out', cat: t.cat, wallet: t.wallet, ...v, amount: x.amount, next: billed.value, day: Number(billed.value.slice(8)) });
+      Store.postRecurring(state, today());
+      save();
+      message = `ตั้งผ่อน ${v.months} เดือนแล้ว เดือนละ ${baht(x.amount)} บาท`;
+      return go('home');
+    }
     if (old) { Object.assign(old, t); save(); } else addTx(t);
     message = `บันทึก ${baht(value)} บาทแล้ว`;
     editing = null;
@@ -245,7 +283,7 @@ function entryForm() {
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
     field('ประเภท', type), field('ยอดเงิน (บาท)', amount), field('รายการ', note), catField,
-    walletField, toField, field('วันที่', date),
+    walletField, toField, field('วันที่', date), planBox,
     h('div', { className: 'row' }, h('button', { onclick: submit }, 'บันทึก'),
       old && h('button', {
         className: 'soft',
@@ -478,7 +516,7 @@ function settings() {
         onclick: () => { if (newCat.value.trim()) { state.cats.push({ id: Store.newId(), name: newCat.value.trim(), budget: 0 }); save(); render(); } },
       }, 'เพิ่ม'))),
     card('ปุ่มจดด่วน', removable('quick', (q) => `${q.name} ${baht(q.amount)}`), itemForm(false)),
-    card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)} (ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
+    card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)} (${r.months ? `งวด ${r.no}/${r.months} สุดท้าย ${thai(Store.addMonth(r.next, r.months - r.no, r.day))} ` : ''}ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
     card('สำรองและกู้ข้อมูล',
       h('small', null, 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น ควรสำรองเป็นประจำ ไฟล์สำรองมีข้อมูลการเงินของคุณ เก็บในที่ส่วนตัว'),
       h('button', { onclick: backup }, 'สำรองข้อมูล'),

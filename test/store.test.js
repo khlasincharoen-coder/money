@@ -146,3 +146,15 @@ test('one total budget covers every way of paying', () => {
   const v = Store.summary(s, '2030-01-24');
   assert.deepStrictEqual([v.budget, v.spent, v.todayLeft], [2900, 60, 40]);
 });
+
+test('installment posts principal and interest until the last month, then stops', () => {
+  assert.deepStrictEqual(Store.installment(1000, 3, 1), { principal: 333.33, interest: 10, amount: 343.33, last: 333.34 });
+  const s = Store.newState();
+  s.paydays = days;
+  s.totalBudget = 5000;
+  s.recurring.push({ id: 'p', name: 'x', type: 'out', cat: 'shop', wallet: 'card', price: 1000, months: 3, no: 2, rate: 1, amount: 343.33, next: '2030-01-30', day: 30 });
+  assert.strictEqual(Store.summary(s, '2030-01-25').upcoming, 343.33);
+  Store.postRecurring(s, '2030-06-01');
+  assert.deepStrictEqual(s.tx.map((t) => [t.date, t.amount]), [['2030-01-30', 333.33], ['2030-01-30', 10], ['2030-02-28', 333.34], ['2030-02-28', 10]]);
+  assert.strictEqual(s.recurring.length, 0);
+});

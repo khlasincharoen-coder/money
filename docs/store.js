@@ -51,6 +51,21 @@
   // งบก้อนเดียวรวมทุกช่องทางจ่าย ข้อมูลเก่าที่ตั้งงบรายหมวดไว้ใช้ผลรวมจนกว่าจะตั้งงบรวม
   const totalBudget = (state) => state.totalBudget ?? round(state.cats.reduce((t, x) => t + x.budget, 0));
 
+  // วันครบกำหนดตั้งแต่ครั้งถัดไปถึง end รายการผ่อนนับไม่เกินงวดที่เหลือ
+  function dueDates(r, end) {
+    const dates = [];
+    let left = r.months ? r.months - r.no + 1 : Infinity;
+    for (let d = r.next; d <= end && left > 0; d = addMonth(d, 1, r.day), left--) dates.push(d);
+    return dates;
+  }
+
+  // ผ่อนชำระ: เงินต้นหารเท่ากัน เศษลงงวดสุดท้าย ดอกเบี้ยคงที่ = ราคาเต็ม x อัตราต่อเดือน
+  function installment(price, months, rate) {
+    const principal = round(price / months);
+    const interest = round((price * rate) / 100);
+    return { principal, interest, amount: round(principal + interest), last: round(price - principal * (months - 1)) };
+  }
+
   function summary(state, today) {
     const c = cycle(state.paydays, today);
     const out = state.tx.filter((t) => t.type === 'out' && t.date >= c.start && t.date <= c.end);
@@ -61,7 +76,7 @@
     let upcoming = 0;
     for (const r of state.recurring) {
       if (r.type !== 'out') continue;
-      for (let d = r.next; d <= c.end; d = addMonth(d, 1, r.day)) if (d > today) upcoming += r.amount;
+      for (const d of dueDates(r, c.end)) if (d > today) upcoming += r.amount;
     }
     const budget = totalBudget(state);
     const daysLeft = daysBetween(today, c.end) + 1;
@@ -219,7 +234,7 @@
     let upcoming = 0;
     for (const r of state.recurring) {
       if (r.type !== 'out' || isCard(r.wallet)) continue;
-      for (let d = r.next; d <= s.end; d = addMonth(d, 1, r.day)) if (d > today) upcoming += r.amount;
+      for (const d of dueDates(r, s.end)) if (d > today) upcoming += r.amount;
     }
     [money, bill, next, upcoming] = [money, bill, next, upcoming].map(round);
     const ready = state.wallets.some((w) => w.opening !== 0) || state.tx.some((t) => t.type === 'in');
@@ -237,16 +252,24 @@
   function postRecurring(state, today) {
     let added = 0;
     for (const r of state.recurring) {
-      while (r.next <= today) {
-        state.tx.push({ id: newId(), date: r.next, amount: r.amount, type: r.type, cat: r.cat, wallet: r.wallet, note: r.name, recurring: true });
+      while (r.next <= today && !(r.months && r.no > r.months)) {
+        const entry = { date: r.next, type: r.type, cat: r.cat, wallet: r.wallet, recurring: true };
+        if (r.months) {
+          const plan = installment(r.price, r.months, r.rate);
+          const label = `งวด ${r.no}/${r.months}`;
+          state.tx.push({ ...entry, id: newId(), amount: r.no === r.months ? plan.last : plan.principal, note: `${r.name} ${label}` });
+          if (plan.interest) state.tx.push({ ...entry, id: newId(), amount: plan.interest, note: `ดอกเบี้ย ${r.name} ${label}` });
+          r.no++;
+        } else state.tx.push({ ...entry, id: newId(), amount: r.amount, note: r.name });
         r.next = addMonth(r.next, 1, r.day);
         added++;
       }
     }
+    // ผ่อนครบแล้วเอาออกจากรายการ
+    state.recurring = state.recurring.filter((r) => !(r.months && r.no > r.months));
     return added;
   }
 
-  // รายการโอน (move) หักจากกระเป๋าต้นทางและเพิ่มให้กระเป๋าปลายทาง ไม่นับเป็นรายจ่าย
   const balance = (state, w) => round(state.tx.reduce((total, t) => {
     if (t.wallet === w.id) total += t.type === 'in' ? t.amount : -t.amount;
     if (t.type === 'move' && t.to === w.id) total += t.amount;
@@ -291,7 +314,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);
