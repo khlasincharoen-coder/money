@@ -264,9 +264,23 @@
       if (r.type !== 'out' || isCard(r.wallet)) continue;
       for (const d of dueDates(r, s.end)) if (d > today) upcoming += r.amount;
     }
+    // รายการประจำบนบัตรของรอบนี้ กันไว้ตั้งแต่ตอนนี้ ทั้งที่ลงบัตรแล้วรอใบแจ้งหนี้และที่ยังไม่ถึงวัน
+    let cardPosted = 0;
+    let cardComing = 0;
+    for (const w of state.wallets.filter((x) => x.card)) {
+      const c = cardStatus(state, w, today);
+      const posted = sum(state.tx.filter((t) => t.recurring && t.type === 'out' && t.wallet === w.id && t.date > c.closed && t.date <= today));
+      cardPosted += Math.min(posted, c.unbilled);
+      for (const r of state.recurring) {
+        if (r.type !== 'out' || r.wallet !== w.id) continue;
+        for (const d of dueDates(r, s.end)) if (d > today) cardComing += r.amount;
+      }
+    }
+    const cardFixed = round(cardPosted + cardComing);
+    const booked = round(next - cardPosted);
     [money, bill, next, upcoming] = [money, bill, next, upcoming].map(round);
     const ready = state.wallets.some((w) => w.opening !== 0) || state.tx.some((t) => t.type === 'in');
-    const real = round(money - bill - upcoming);
+    const real = round(money - bill - upcoming - cardFixed);
     const perDay = Math.floor(real / s.daysLeft);
     let level = 'ok';
     if (late) level = 'late';
@@ -274,7 +288,7 @@
     else if (real < 0) level = 'short';
     else if (s.income > 0 && next > s.income) level = 'next';
     else if (s.budget && real < s.left) level = 'budget';
-    return { ready, money, bill, due, next, upcoming, real, perDay, daysLeft: s.daysLeft, income: s.income, level };
+    return { ready, money, bill, due, next, booked, upcoming, cardFixed, real, perDay, daysLeft: s.daysLeft, income: s.income, level };
   }
 
   // ตัวช่วยเรื่องผ่อน: เงินเดือนรอบหน้าเหลือว่างเท่าไร หลังหักบัตรที่รูดแล้ว รายการประจำ และค่าใช้จ่ายสด

@@ -199,3 +199,19 @@ test('old money pays the card bill first and the rest is carried only when chose
   assert.strictEqual(Store.proposeBudget(10000, 3000, 1000, true).budget, 8000);
   assert.strictEqual(Store.proposeBudget(10000, 0, -4000, false).budget, 6000);
 });
+
+test('monthly card items are set aside before and after they are charged', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.totalBudget = 5000;
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  s.wallets.find((w) => w.id === 'bank').opening = 8000;
+  s.recurring.push({ id: 'r', name: 'x', type: 'out', cat: 'shop', wallet: 'card', amount: 300, next: '2030-01-30', day: 30 });
+  assert.strictEqual(Store.summary(s, '2030-01-26').left, 4700);
+  const before = Store.survival(s, '2030-01-26');
+  assert.deepStrictEqual([before.cardFixed, before.real, before.booked], [300, 7700, 0]);
+  Store.postRecurring(s, '2030-01-30');
+  const after = Store.survival(s, '2030-01-30');
+  assert.deepStrictEqual([after.cardFixed, after.real, after.booked], [300, 7700, 0]);
+  assert.strictEqual(Store.summary(s, '2030-01-30').left, 4700);
+});

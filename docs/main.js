@@ -80,11 +80,12 @@ function survivalCard() {
   return card('อยู่รอดถึงเงินออก',
     line('เงินที่มี', v.money),
     line(v.due ? `หักบิลบัตร (จ่ายภายใน ${thai(v.due)})` : 'หักบิลบัตรที่ต้องจ่ายก่อนเงินออก', v.bill),
-    line('หักรายการประจำที่จะถึง', v.upcoming), line('เงินจริงที่เหลือ', v.real),
+    line('หักรายการประจำที่จะถึง', v.upcoming),
+    v.cardFixed ? line('หักรายการประจำบนบัตรของรอบนี้', v.cardFixed) : null, line('เงินจริงที่เหลือ', v.real),
     v.real > 0 ? h('p', null, `ใช้ได้เฉลี่ยวันละ ${baht(v.perDay)} บาท อีก ${v.daysLeft} วัน`) : null,
     h('div', { className: v.level === 'ok' ? 'good' : 'bad' }, SURVIVAL_TEXT[v.level]),
-    v.next ? line('รูดแล้ว จองเงินเดือนรอบหน้า', v.next) : null,
-    v.next && v.income ? h('small', null, `ถ้ารายรับรอบหน้าเท่ารอบนี้ จะเหลือ ${baht(Store.round(v.income - v.next))} บาท`) : null);
+    v.booked ? line('รูดอื่น ๆ แล้ว จองเงินเดือนรอบหน้า', v.booked) : null,
+    v.booked && v.income ? h('small', null, `ถ้ารายรับรอบหน้าเท่ารอบนี้ จะเหลือ ${baht(Store.round(v.income - v.booked))} บาท`) : null);
 }
 
 // ตั้งรอบบัตรและยืนยันยอดตามใบแจ้งหนี้
@@ -130,6 +131,26 @@ function setBudget(value, carry = 0) {
   state.budgetCarry = carry;
   state.budgetCycle = Store.cycle(state.paydays, today()).start;
   save();
+}
+
+// แก้งบเมื่อไรก็ได้ เงินเหลือที่เคยเลือกรวมไว้ในรอบนี้ยังนับอยู่
+function editBudget(value) {
+  setBudget(value, Store.summary(state, today()).budget ? state.budgetCarry || 0 : 0);
+}
+
+function budgetEditor(current) {
+  const amount = h('input', { inputmode: 'decimal', value: current ? String(current) : '' });
+  return h('details', null, h('summary', null, current ? `งบรอบนี้ ${baht(current)} บาท (แตะเพื่อแก้)` : 'ตั้งงบเอง'),
+    field('งบของรอบนี้ (บาท)', amount),
+    h('button', {
+      onclick: () => {
+        const value = toAmount(amount.value);
+        if (!value) return alert('ใส่ยอดงบก่อน');
+        editBudget(value);
+        message = `ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`;
+        render();
+      },
+    }, 'บันทึกงบ'));
 }
 
 function budgetCard() {
@@ -180,10 +201,11 @@ function home() {
     },
   }, `${q.name} ${baht(q.amount)}`));
   const head = s.todayLeft === null
-    ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), h('button', { className: 'soft', onclick: () => go('settings') }, 'ตั้งงบเอง')]
+    ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), budgetEditor(0)]
     : [h('div', null, 'วันนี้ใช้ได้อีก'), h('div', { className: 'big ' + (s.todayLeft < 0 ? 'bad' : 'good') }, baht(s.todayLeft) + ' บาท'),
       h('div', null, `เฉลี่ยจากงบ ใช้ได้วันละ ${baht(s.perDay)} บาท ถึง ${thai(s.end)}`),
-      h('small', null, `เหลือ ${baht(s.left)} บาท สำหรับ ${s.daysLeft} วัน` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : ''))];
+      h('small', null, `เหลือ ${baht(s.left)} บาท สำหรับ ${s.daysLeft} วัน` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : '')),
+      budgetEditor(s.budget)];
   const note = { none: 'ยังไม่ได้ใส่วันเงินออก จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินออกครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินออกแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
@@ -606,7 +628,7 @@ function settings() {
     card('งบต่อรอบ',
       field('งบใช้จ่ายทั้งหมดต่อรอบ (รวมเงินสด โอน บัตรเครดิต และงวดผ่อน)', h('input', {
         inputmode: 'decimal', value: Store.summary(state, today()).budget ? String(Store.summary(state, today()).budget) : '',
-        onchange: (e) => { setBudget(toAmount(e.target.value) || 0); render(); },
+        onchange: (e) => { editBudget(toAmount(e.target.value) || 0); render(); },
       }))),
     card('หมวด',
       h('small', null, state.cats.map((c) => c.name).join(', ')),
