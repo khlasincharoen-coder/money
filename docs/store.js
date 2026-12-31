@@ -73,7 +73,39 @@
       const used = sum(out.filter((t) => t.cat === x.id && t.date <= today));
       return { ...x, used, average: round(used / daysGone) };
     });
-    return { ...c, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+    const income = sum(state.tx.filter((t) => t.type === 'in' && t.date >= c.start && t.date <= c.end));
+    // เตือนเฉพาะเมื่อจดรายรับของรอบนี้แล้ว
+    const overIncome = income > 0 && budget > income ? round(budget - income) : 0;
+    return { ...c, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+  }
+
+  // งบที่แนะนำ: เฉลี่ยจากรอบที่จดครบ ไม่เกิน 3 รอบ ถ้ายังไม่มีใช้ข้อมูลอย่างน้อย 14 วันมาประมาณ ปัดขึ้นเป็นหลักร้อย
+  function suggestBudgets(state, today) {
+    const out = state.tx.filter((t) => t.type === 'out' && t.date <= today);
+    const first = out.filter((t) => !t.recurring).map((t) => t.date).sort()[0];
+    const have = first ? daysBetween(first, today) + 1 : 0;
+    const current = cycle(state.paydays, today);
+    const full = [];
+    for (let c = current; first && full.length < 3;) {
+      c = cycle(state.paydays, addDays(c.start, -1));
+      if (c.start < first) break;
+      full.push(c);
+    }
+    if (!full.length && have < 14) return { ready: false, have, amounts: {} };
+    const length = daysBetween(current.start, current.end) + 1;
+    const amounts = {};
+    for (const { id } of state.cats) {
+      const mine = out.filter((t) => t.cat === id);
+      let value;
+      if (full.length) {
+        value = sum(mine.filter((t) => full.some((c) => t.date >= c.start && t.date <= c.end))) / full.length;
+      } else {
+        value = (sum(mine.filter((t) => !t.recurring)) / have) * length
+          + sum(state.recurring.filter((r) => r.type === 'out' && r.cat === id));
+      }
+      if (value > 0) amounts[id] = Math.ceil(round(value) / 100) * 100;
+    }
+    return { ready: true, cycles: full.length, have, amounts };
   }
 
   function postRecurring(state, today) {
@@ -133,7 +165,7 @@
     return data;
   }
 
-  const api = { newState, cycle, summary, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, cycle, summary, suggestBudgets, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

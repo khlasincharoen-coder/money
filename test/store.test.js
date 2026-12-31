@@ -66,3 +66,30 @@ test('same amount and date is flagged as a possible duplicate', () => {
   assert.strictEqual(Store.isDuplicate(s, 85, '2030-01-24'), true);
   assert.strictEqual(Store.isDuplicate(s, 85, '2030-01-25'), false);
 });
+
+test('budget suggestion needs two weeks, then scales to the cycle and rounds up', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.tx.push(tx('2030-01-24', 280));
+  assert.strictEqual(Store.suggestBudgets(s, '2030-02-05').ready, false);
+  const early = Store.suggestBudgets(s, '2030-02-06'); // 14 วัน รอบยาว 29 วัน
+  assert.deepStrictEqual(early.amounts, { food: 600 });
+});
+
+test('budget suggestion averages complete cycles once there are some', () => {
+  const s = Store.newState();
+  s.paydays = [...days, '2030-03-26'];
+  s.tx.push(tx('2030-01-24', 1000), tx('2030-02-22', 2050), tx('2030-03-27', 9999));
+  const found = Store.suggestBudgets(s, '2030-03-28');
+  assert.strictEqual(found.cycles, 2);
+  assert.deepStrictEqual(found.amounts, { food: 1600 });
+});
+
+test('budget above recorded income is reported only when income exists', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.cats[0].budget = 500;
+  assert.strictEqual(Store.summary(s, '2030-01-25').overIncome, 0);
+  s.tx.push(tx('2030-01-24', 400, { type: 'in', cat: 'income' }));
+  assert.strictEqual(Store.summary(s, '2030-01-25').overIncome, 100);
+});
