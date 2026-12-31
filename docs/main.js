@@ -429,8 +429,10 @@ async function readSlips(files) {
       else draft.warn += ' อ่านวันที่ไม่ได้ ตรวจวันที่';
       draft.cat = known?.cat || '';
       draft.note = known?.note || draft.payee;
+      draft.read = { amount: slip.amount ? String(slip.amount) : '', date: slip.date || '' };
     } catch (e) {
       draft.warn = 'อ่านภาพไม่สำเร็จ ใส่เอง: ' + e.message;
+      draft.read = { amount: '', date: '', failed: true };
     }
     drafts.push(draft);
   }
@@ -486,6 +488,7 @@ function slipCard(draft) {
             }
             if (note) state.shops[note] = { cat: draft.cat };
           }
+          Store.logSlip(state, today(), draft.read, { amount: value, date: draft.date });
           addTx({ date: draft.date, amount: value, type: draft.type, to: move ? draft.to : null, cat: move ? 'move' : draft.cat, wallet: draft.wallet, note });
           drop(draft);
         },
@@ -606,6 +609,21 @@ function proposalCard() {
     }, 'ยืนยันใช้งบนี้'), h('button', { className: 'soft', onclick: () => { proposal = null; render(); } }, 'ยกเลิก')));
 }
 
+function slipLogCard() {
+  if (!state.ocrCount) return null;
+  const text = h('textarea', { rows: '6', readonly: '' });
+  text.value = Store.slipReport(state);
+  const copy = h('button', {
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(text.value); copy.textContent = 'คัดลอกแล้ว'; }
+      catch (e) { text.select(); alert('คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง'); }
+    },
+  }, 'คัดลอกบันทึก');
+  return card('บันทึกการอ่านสลิป',
+    h('small', null, 'มีเฉพาะยอดเงินและวันที่ ไม่มีภาพหรือชื่อ คัดลอกไปวางในแชตกับ Claude เพื่อปรับปรุงตัวอ่าน'),
+    text, h('div', { className: 'row' }, copy));
+}
+
 function settings() {
   const dates = h('textarea', { rows: '4', placeholder: '24/1/2573 22/2/2573 ...' });
   const newCat = h('input', { placeholder: 'ชื่อหมวดใหม่' });
@@ -653,6 +671,7 @@ function settings() {
           } catch (err) { alert('กู้ไม่สำเร็จ: ' + err.message); }
         },
       }))),
+    slipLogCard(),
     card(null, h('a', { href: 'lab.html' }, 'หน้าทดลองเสียงและสลิป')),
   ];
 }

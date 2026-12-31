@@ -109,6 +109,21 @@
     return { shortfall, free, budget: Math.max(0, round(income - shortfall + (carry ? free : 0))) };
   }
 
+  // นับสลิปที่บันทึกและจุดที่ต้องแก้จากที่อ่านได้ เก็บเฉพาะยอดกับวันที่ ไม่เก็บภาพหรือชื่อ
+  function logSlip(state, today, read, saved) {
+    state.ocrCount = (state.ocrCount || 0) + 1;
+    const fixes = [];
+    if (Number(read.amount || 0) !== saved.amount) fixes.push({ field: 'ยอดเงิน', read: read.amount, fixed: String(saved.amount) });
+    if (read.date !== saved.date) fixes.push({ field: 'วันที่', read: read.date, fixed: saved.date });
+    if (fixes.length) state.ocrLog = [...(state.ocrLog || []), { on: today, fixes, failed: Boolean(read.failed) }];
+  }
+
+  function slipReport(state) {
+    const log = state.ocrLog || [];
+    const rows = log.map((e) => `${e.on}${e.failed ? ' (อ่านภาพไม่สำเร็จ)' : ''}: ` + e.fixes.map((f) => `${f.field} อ่านได้ "${f.read || 'ไม่ได้เลย'}" แก้เป็น "${f.fixed}"`).join(', '));
+    return [`สลิปที่บันทึก ${state.ocrCount || 0} ใบ ต้องแก้ ${log.length} ใบ`, ...rows].join('\n');
+  }
+
   // เสนองบเมื่อจดรายรับแล้วแต่รอบนี้ยังไม่มีงบ = รายรับ ลบบิลบัตรที่ต้องจ่ายจากเงินก้อนนี้ (ทั้งที่จ่ายแล้วและยังค้าง)
   function budgetPlan(state, today) {
     const s = summary(state, today);
@@ -423,7 +438,7 @@
     return data;
   }
 
-  const api = { newState, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

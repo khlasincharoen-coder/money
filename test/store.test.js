@@ -215,3 +215,11 @@ test('monthly card items are set aside before and after they are charged', () =>
   assert.deepStrictEqual([after.cardFixed, after.real, after.booked], [300, 7700, 0]);
   assert.strictEqual(Store.summary(s, '2030-01-30').left, 4700);
 });
+
+test('slip log counts saved slips and keeps only the corrected amount and date', () => {
+  const s = Store.newState();
+  Store.logSlip(s, '2030-01-25', { amount: '100', date: '2030-01-25' }, { amount: 100, date: '2030-01-25' });
+  assert.strictEqual(s.ocrLog, undefined);
+  Store.logSlip(s, '2030-01-25', { amount: '', date: '2030-01-24' }, { amount: 50, date: '2030-01-25' });
+  assert.strictEqual(Store.slipReport(s), 'สลิปที่บันทึก 2 ใบ ต้องแก้ 1 ใบ\n2030-01-25: ยอดเงิน อ่านได้ "ไม่ได้เลย" แก้เป็น "50", วันที่ อ่านได้ "2030-01-24" แก้เป็น "2030-01-25"');
+});
