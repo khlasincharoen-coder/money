@@ -85,7 +85,9 @@
     const fixed = sum(out.filter((t) => t.date <= today && t.recurring));
     const reserved = round(upcoming + later);
     const left = round(budget - spent - reserved);
-    const todayLeft = budget ? Math.floor((left + spentToday) / daysLeft - spentToday) : null;
+    // งวดผ่อนและรายการประจำที่ลงวันนี้ ไม่นับเป็นการใช้ของวันนี้ จึงถูกเฉลี่ยทั้งรอบ
+    const dailyToday = sum(out.filter((t) => t.date === today && !t.recurring));
+    const todayLeft = budget ? Math.floor((left + dailyToday) / daysLeft - dailyToday) : null;
     const forecast = round(fixed + reserved + daily * (daysGone + daysLeft - 1));
     const cats = state.cats.map((x) => {
       const used = sum(out.filter((t) => t.cat === x.id && t.date <= today));
@@ -94,7 +96,8 @@
     const income = sum(state.tx.filter((t) => t.type === 'in' && t.date >= c.start && t.date <= c.end));
     // เตือนเฉพาะเมื่อจดรายรับของรอบนี้แล้ว
     const overIncome = income > 0 && budget > income ? round(budget - income) : 0;
-    return { ...c, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+    const perDay = budget ? Math.floor(left / daysLeft) : null;
+    return { ...c, perDay, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
   }
 
   // งบที่แนะนำ: เฉลี่ยจากรอบที่จดครบ ไม่เกิน 3 รอบ ถ้ายังไม่มีใช้ข้อมูลอย่างน้อย 14 วันมาประมาณ ปัดขึ้นเป็นหลักร้อย
@@ -249,6 +252,73 @@
     return { ready, money, bill, due, next, upcoming, real, perDay, daysLeft: s.daysLeft, income: s.income, level };
   }
 
+  // ตัวช่วยเรื่องผ่อน: เงินเดือนรอบหน้าเหลือว่างเท่าไร หลังหักบัตรที่รูดแล้ว รายการประจำ และค่าใช้จ่ายสด
+  function planner(state, today) {
+    const s = summary(state, today);
+    const v = survival(state, today);
+    if (!s.income) return { ready: false, reason: 'จดเงินเดือนของรอบนี้เป็นรายรับก่อน' };
+    const cards = state.wallets.filter((w) => w.card);
+    const isCard = (id) => cards.some((w) => w.id === id);
+    let fixed = 0;
+    for (const r of state.recurring) {
+      if (r.type !== 'out') continue;
+      if (!isCard(r.wallet)) { fixed += r.amount; continue; }
+      const card = cards.find((w) => w.id === r.wallet);
+      const nextClose = addMonth(cardStatus(state, card, today).closed, 1, card.card.close);
+      fixed += dueDates(r, nextClose).filter((d) => d > today).length * r.amount;
+    }
+    const cash = state.tx.filter((t) => t.type === 'out' && !t.recurring && !isCard(t.wallet) && t.date <= today);
+    const first = state.tx.filter((t) => t.type === 'out' && !t.recurring && t.date <= today).map((t) => t.date).sort()[0];
+    const have = first ? daysBetween(first, today) + 1 : 0;
+    let living;
+    let source;
+    if (have >= 14) {
+      const recent = addDays(today, -59);
+      living = (sum(cash.filter((t) => t.date >= recent)) / Math.min(have, 60)) * (daysBetween(s.start, s.end) + 1);
+      source = 'records';
+    } else if (s.budget) {
+      // งบครอบคลุมบัตรด้วย จึงหักส่วนที่รูดแล้วออกไม่ให้นับซ้ำ
+      living = Math.max(0, s.budget - fixed - v.next);
+      source = 'budget';
+    } else return { ready: false, reason: 'ตั้งงบ หรือจดรายจ่ายให้ครบ 14 วันก่อน' };
+    fixed = round(fixed);
+    living = round(living);
+    const free = round(s.income - v.next - fixed - living);
+    const items = cards.flatMap((w) => {
+      const { closed } = cardStatus(state, w, today);
+      return state.tx.filter((t) => t.type === 'out' && !t.recurring && t.wallet === w.id && t.date > closed && t.date <= today);
+    }).sort((a, b) => b.amount - a.amount);
+    return { ready: true, income: s.income, booked: v.next, fixed, living, source, free, items, level: v.level };
+  }
+
+  // เลือกรายการใหญ่ก่อน จนภาระรอบหน้าลดพอส่วนที่ขาด
+  function pickInstallments(items, shortfall, months, rate) {
+    const picked = [];
+    let relief = 0;
+    let interest = 0;
+    for (const item of items) {
+      if (relief >= shortfall) break;
+      const plan = installment(item.amount, months, rate);
+      if (item.amount <= plan.amount) continue;
+      picked.push({ ...item, monthly: plan.amount });
+      relief = round(relief + item.amount - plan.amount);
+      interest = round(interest + plan.interest * months);
+    }
+    return { picked, relief, interest, short: Math.max(0, round(shortfall - relief)) };
+  }
+
+  // ของชิ้นใหม่: จ่ายเต็ม ผ่อน หรือยังไม่ควรซื้อ
+  function judge(found, price, months, rate) {
+    const plan = installment(price, months, rate);
+    const interest = round(plan.interest * months);
+    let choice = 'no';
+    if (found.level !== 'late' && found.level !== 'debt') {
+      if (price <= found.free) choice = 'full';
+      else if (plan.amount <= found.free) choice = 'split';
+    }
+    return { choice, monthly: plan.amount, interest };
+  }
+
   function postRecurring(state, today) {
     let added = 0;
     for (const r of state.recurring) {
@@ -314,7 +384,7 @@
     return data;
   }
 
-  const api = { newState, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

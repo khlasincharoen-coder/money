@@ -158,3 +158,21 @@ test('installment posts principal and interest until the last month, then stops'
   assert.deepStrictEqual(s.tx.map((t) => [t.date, t.amount]), [['2030-01-30', 333.33], ['2030-01-30', 10], ['2030-02-28', 333.34], ['2030-02-28', 10]]);
   assert.strictEqual(s.recurring.length, 0);
 });
+
+test('planner suggests converting the largest card items when next salary is short', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.totalBudget = 14000;
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  assert.strictEqual(Store.planner(s, '2030-01-25').ready, false);
+  s.tx.push(tx('2030-01-24', 10000, { type: 'in', cat: 'income', wallet: 'bank' }),
+    tx('2030-01-24', 9000, { wallet: 'card' }), tx('2030-01-25', 600, { wallet: 'card' }));
+  const found = Store.planner(s, '2030-01-25');
+  assert.deepStrictEqual([found.booked, found.living, found.free], [9600, 4400, -4000]);
+  const x = Store.pickInstallments(found.items, 4000, 3, 0);
+  assert.deepStrictEqual([x.picked.map((t) => t.amount), x.relief, x.short], [[9000], 6000, 0]);
+  assert.strictEqual(Store.judge(found, 100, 3, 0).choice, 'no');
+  assert.strictEqual(Store.judge({ ...found, free: 500 }, 1200, 3, 1).choice, 'split');
+  assert.strictEqual(Store.judge({ ...found, free: 500 }, 400, 3, 1).choice, 'full');
+  assert.strictEqual(Store.summary(s, '2030-01-25').perDay, Math.floor((14000 - 9600) / 28));
+});

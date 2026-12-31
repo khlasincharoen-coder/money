@@ -138,6 +138,7 @@ function home() {
   const head = s.todayLeft === null
     ? [h('p', null, 'ยังไม่ได้ตั้งงบ'), h('button', { onclick: () => go('settings') }, 'ตั้งงบ')]
     : [h('div', null, 'วันนี้ใช้ได้อีก'), h('div', { className: 'big ' + (s.todayLeft < 0 ? 'bad' : 'good') }, baht(s.todayLeft) + ' บาท'),
+      h('div', null, `เฉลี่ยจากงบ ใช้ได้วันละ ${baht(s.perDay)} บาท ถึง ${thai(s.end)}`),
       h('small', null, `เหลือ ${baht(s.left)} บาท สำหรับ ${s.daysLeft} วัน` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : ''))];
   const note = { none: 'ยังไม่ได้ใส่วันเงินออก จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินออกครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินออกแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
@@ -168,6 +169,48 @@ function insightCard() {
     text, h('div', { className: 'row' }, copy));
 }
 
+function plannerCard() {
+  const found = Store.planner(state, today());
+  if (!state.wallets.some((w) => w.card)) return null;
+  if (!found.ready) return card('ตัวช่วยเรื่องผ่อน', h('small', null, found.reason));
+  const price = h('input', { inputmode: 'decimal', placeholder: 'ราคาของที่จะซื้อ' });
+  const months = h('input', { inputmode: 'numeric', value: '3' });
+  const rate = h('input', { inputmode: 'decimal', value: '0' });
+  const which = h('div');
+  const buy = h('p');
+  const sync = () => {
+    const [n, percent] = [Number(months.value), Number(rate.value || 0)];
+    if (!(Number.isInteger(n) && n >= 2 && percent >= 0 && percent < 10)) {
+      which.textContent = 'ใส่จำนวนเดือนตั้งแต่ 2 ขึ้นไป';
+      buy.textContent = '';
+      return;
+    }
+    if (found.free >= 0) which.replaceChildren(h('div', { className: 'good' }, 'ยอดบัตรที่รูดแล้ว ยังไม่จำเป็นต้องผ่อน จ่ายเต็มได้'));
+    else {
+      const x = Store.pickInstallments(found.items, -found.free, n, percent);
+      which.replaceChildren(h('div', { className: 'bad' }, `เงินรอบหน้าจะขาดราว ${baht(-found.free)} บาท`),
+        ...x.picked.map((t) => h('div', { className: 'row' }, h('span', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} เต็ม ${baht(t.amount)}`)), h('b', null, `${baht(t.monthly)}/เดือน`))),
+        h('small', null, x.picked.length ? `ถ้าผ่อนรายการข้างบน ดอกเบี้ยรวม ${baht(x.interest)} บาท${x.short ? ` และยังขาดอีก ${baht(x.short)} บาท ต้องลดรายจ่ายอื่นด้วย` : ''}` : 'ไม่มีรายการบัตรที่ยังเปลี่ยนเป็นผ่อนได้ ต้องลดรายจ่าย'));
+    }
+    const value = toAmount(price.value);
+    if (!value) { buy.textContent = ''; return; }
+    const j = Store.judge(found, value, n, percent);
+    buy.className = j.choice === 'no' ? 'bad' : 'good';
+    buy.textContent = {
+      full: `จ่ายเต็มได้${j.interest ? ` ประหยัดดอกเบี้ย ${baht(j.interest)} บาท` : ''}`,
+      split: `จ่ายเต็มไม่ไหว ผ่อนได้ เดือนละ ${baht(j.monthly)} บาท ดอกเบี้ยรวม ${baht(j.interest)} บาท`,
+      no: 'ยังไม่ควรซื้อ',
+    }[j.choice];
+  };
+  for (const el of [price, months, rate]) el.oninput = sync;
+  sync();
+  return card('ตัวช่วยเรื่องผ่อน',
+    h('div', { className: 'row' }, 'เงินรอบหน้าที่ยังว่าง', h('b', { className: found.free < 0 ? 'bad' : '' }, baht(found.free))),
+    h('small', null, `คิดจากรายรับรอบนี้ ${baht(found.income)} หักบัตรที่รูดแล้ว ${baht(found.booked)} รายการประจำ ${baht(found.fixed)} และค่าใช้จ่ายสด ${baht(found.living)} (${found.source === 'records' ? 'จากที่จดจริง' : 'ประมาณจากงบ'})`),
+    field('จำนวนเดือนที่จะผ่อน', months), field('ดอกเบี้ยต่อเดือน (%)', rate), which,
+    h('h2', null, 'กำลังจะซื้อของใหม่'), field('ราคา', price), buy);
+}
+
 function overview() {
   const now = today();
   const s = Store.summary(state, now);
@@ -190,8 +233,10 @@ function overview() {
       h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, baht(s.budget))),
       s.budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
       h('div', { className: 'row' }, 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: s.budget && s.forecast > s.budget ? 'bad' : '' }, baht(s.forecast))),
+      s.budget ? h('div', { className: 'row' }, `เฉลี่ยใช้ได้วันละ (ถึง ${thai(s.end)})`, h('b', { className: s.perDay < 0 ? 'bad' : '' }, baht(s.perDay))) : null,
       s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),
+    plannerCard(),
     insightCard(),
     card('ใช้ไปกับอะไร', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
     card('ปฏิทิน',
