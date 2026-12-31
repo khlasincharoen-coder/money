@@ -37,6 +37,21 @@ function h(tag, props, ...children) {
   el.append(...children.flat().filter((c) => c !== null && c !== false && c !== undefined));
   return el;
 }
+// แป้นตัวเลขของไอโฟนไม่มีเครื่องหมายลบ จึงมีปุ่มสลับให้
+const signed = (input) => {
+  input.setAttribute('inputmode', 'decimal');
+  const flip = h('button', { type: 'button', className: 'soft', 'aria-label': 'สลับบวกลบ' }, '±');
+  flip.onpointerdown = (e) => e.preventDefault();
+  flip.onclick = (e) => {
+    e.preventDefault();
+    input.value = input.value.startsWith('-') ? input.value.slice(1) : '-' + input.value;
+    if (Number.isFinite(Number(input.value.replace(/,/g, '')))) {
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+    }
+  };
+  return h('div', { className: 'signed' }, input, flip);
+};
 const card = (title, ...body) => h('section', null, title && h('h2', null, title), ...body);
 const field = (label, control) => h('label', null, label, control);
 const select = (items, value, props) => {
@@ -178,7 +193,7 @@ function budgetCard() {
   return card('งบของรอบนี้',
     h('div', { className: 'row' }, 'รายรับที่จดในรอบนี้', h('b', null, baht(found.income))),
     field('บิลบัตรที่ต้องจ่ายรอบนี้ (ไม่มีใส่ 0)', bill),
-    field('เงินที่มีอยู่ก่อนรายรับรอบนี้ (ทุกกระเป๋าที่ไม่ใช่บัตร)', cash),
+    field('เงินที่มีอยู่ก่อนรายรับรอบนี้ (ทุกกระเป๋าที่ไม่ใช่บัตร)', signed(cash)),
     note, carryRow,
     field('งบที่เสนอ (แก้ได้)', amount),
     h('button', {
@@ -518,7 +533,7 @@ function wallets() {
     card('รวมทุกกระเป๋า', h('div', { className: 'big' }, baht(Store.round(total)))),
     ...state.wallets.map((w) => card(w.name,
       h('div', { className: 'big' }, baht(Store.balance(state, w))),
-      field('ยอดจริงตอนนี้ (ถ้าเป็นหนี้ ใส่เครื่องหมายลบนำหน้า)', h('input', {
+      field('ยอดจริงตอนนี้ (ถ้าเป็นหนี้ กดปุ่ม ± ให้ติดลบ)', signed(h('input', {
         value: String(Store.balance(state, w)),
         onchange: (e) => {
           const actual = Number(e.target.value.replace(/,/g, ''));
@@ -528,7 +543,7 @@ function wallets() {
           save();
           render();
         },
-      })),
+      }))),
       cardSettings(w),
       h('details', null, h('summary', null, 'แก้ชื่อกระเป๋า'), field('ชื่อใหม่ (พิมพ์แล้วแตะที่ว่าง)', h('input', {
         value: w.name,
