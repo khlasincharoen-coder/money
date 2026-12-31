@@ -90,7 +90,7 @@ function survivalCard() {
 
 // ตั้งรอบบัตรและยืนยันยอดตามใบแจ้งหนี้
 function cardSettings(w) {
-  if (['cash', 'bank'].includes(w.id)) return null;
+  if (['cash', 'bank'].includes(w.id) || w.kind === 'bank') return null;
   const dayInput = (value) => h('input', { inputmode: 'numeric', value: value ? String(value) : '' });
   const close = dayInput(w.card?.close);
   const due = dayInput(w.card?.due);
@@ -108,6 +108,7 @@ function cardSettings(w) {
     }, 'บันทึกรอบบัตร'),
   ];
   // บัญชีธนาคารไม่ต้องเห็นช่องบัตร เปิดให้เองเฉพาะกระเป๋าที่ชื่อบอกว่าเป็นบัตร
+  if (!w.card && w.kind === 'card') return h('div', null, h('small', { className: 'bad' }, 'ใส่รอบบัตรก่อน แอปจึงจะคิดเป็นบัตรเครดิต'), setup);
   if (!w.card) return h('details', /บัตร|เครดิต|card/i.test(w.name) ? { open: true } : null, h('summary', null, 'เป็นบัตรเครดิต? แตะเพื่อตั้งรอบบัตร'), setup);
   const status = Store.cardStatus(state, w, today());
   const amount = h('input', { inputmode: 'decimal', value: String(status.amount) });
@@ -511,6 +512,7 @@ function add() {
 
 function wallets() {
   const name = h('input', { placeholder: 'ชื่อกระเป๋าใหม่' });
+  const kind = select([{ id: '', name: 'เลือกประเภท' }, { id: 'bank', name: 'บัญชีธนาคาร' }, { id: 'card', name: 'บัตรเครดิต' }], '');
   const total = state.wallets.reduce((t, w) => t + Store.balance(state, w), 0);
   return [
     card('รวมทุกกระเป๋า', h('div', { className: 'big' }, baht(Store.round(total)))),
@@ -528,11 +530,20 @@ function wallets() {
         },
       })),
       cardSettings(w),
+      h('details', null, h('summary', null, 'แก้ชื่อกระเป๋า'), field('ชื่อใหม่ (พิมพ์แล้วแตะที่ว่าง)', h('input', {
+        value: w.name,
+        onchange: (e) => { if (e.target.value.trim()) { w.name = e.target.value.trim(); save(); } render(); },
+      }))),
       !['cash', 'bank'].includes(w.id) && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
         className: 'soft', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
       }, 'ลบกระเป๋า'))),
-    card('เพิ่มกระเป๋า', name, h('div', { className: 'row' }, h('button', {
-      onclick: () => { if (name.value.trim()) { state.wallets.push({ id: Store.newId(), name: name.value.trim(), opening: 0 }); save(); render(); } },
+    card('เพิ่มกระเป๋า', field('ประเภท', kind), name, h('div', { className: 'row' }, h('button', {
+      onclick: () => {
+        if (!kind.value || !name.value.trim()) return alert('เลือกประเภทและพิมพ์ชื่อก่อน');
+        state.wallets.push({ id: Store.newId(), name: name.value.trim(), kind: kind.value, opening: 0 });
+        save();
+        render();
+      },
     }, 'เพิ่ม'))),
   ];
 }
