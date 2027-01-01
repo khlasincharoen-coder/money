@@ -60,3 +60,4 @@ nav button.on { color: var(--pink); font-weight: 700; }
 #toast button { background: #fff; color: #1d1a22; min-height: 44px; padding: 8px 16px; flex: none; }
 [hidden] { display: none !important; }
 .countdown b { font-size: 1.8rem; font-weight: 700; }
+.big.ratio { font-size: clamp(2rem, 11vw, 2.8rem); }

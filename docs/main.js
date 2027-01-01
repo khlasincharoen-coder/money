@@ -322,12 +322,21 @@ function todayHead(s) {
   else next = h('div', null, 'วันนี้เป็นวันสุดท้ายของรอบ');
   return [
     h('div', null, over > 0 ? 'วันนี้ใช้เกินแล้ว' : 'วันนี้ใช้ได้อีก'),
-    bigMoney(over > 0 ? over : s.todayLeft, over > 0 || s.todayLeft < 0 ? 'bad' : 'good'),
-    h('div', null, `ตัวเลขของวันนี้ ${baht(s.quota)} บาท ใช้ไป ${baht(s.dailyToday)} บาท`),
+    // ใช้เกิน: เลขใหญ่เป็น ใช้ไป/ตัวเลขของวันนี้ แล้วบอกส่วนที่เกินในบรรทัดถัดไป
+    over > 0 ? h('div', { className: 'big ratio bad' }, `${baht(s.dailyToday)}/${baht(s.quota)}`, h('span', { className: 'unit' }, 'บาท'))
+      : bigMoney(s.todayLeft, s.todayLeft < 0 ? 'bad' : 'good'),
+    h('div', null, over > 0 ? `เกินไป ${baht(over)} บาท` : `ตัวเลขของวันนี้ ${baht(s.quota)} บาท ใช้ไป ${baht(s.dailyToday)} บาท`),
     next,
     s.byMoney ? h('small', { className: 'bad' }, s.real < 0 ? 'เงินที่มีไม่พอรายการที่ต้องจ่าย ควรงดใช้เงิน' : 'คิดจากเงินที่มีจริง เพราะน้อยกว่างบ') : null,
     s.cardShort ? h('div', { className: 'bad' }, `บัตรเกินเงินที่มี ${baht(s.cardShort)} บาท งดรูดเพิ่ม เงินเดือนเข้าแล้วจ่ายเต็ม`) : null,
   ];
+}
+
+// นับถึงวันเงินเดือนเข้า โดยนับวันนี้ด้วย วันสุดท้ายของรอบคือวันก่อนเงินเข้า
+function countdown(s) {
+  const noPayday = s.guessed === 'none' || s.guessed === 'end';
+  if (s.daysLeft === 1 && !noPayday) return h('div', { className: 'countdown' }, h('b', null, 'พรุ่งนี้'), 'เงินเดือนก็เข้าแล้ว');
+  return h('div', { className: 'countdown' }, 'อีก ', h('b', null, String(s.daysLeft)), noPayday ? ' วัน (รวมวันนี้) จะสิ้นรอบ' : ' วัน (รวมวันนี้) เงินเดือนจะเข้าแล้ว');
 }
 
 function home() {
@@ -348,7 +357,7 @@ function home() {
   return [
     startCard(),
     ...savingCards(),
-    card(null, h('div', { className: 'countdown' }, s.guessed === 'none' || s.guessed === 'end' ? 'ถึงสิ้นรอบ อีก ' : 'ก่อนเงินเดือนออก อีก ', h('b', null, String(s.daysLeft)), ' วัน (รวมวันนี้)'),
+    card(null, countdown(s),
       head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
     budgetCard(),
     cardDueCard(),
