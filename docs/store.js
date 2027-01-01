@@ -462,7 +462,9 @@
       source = 'records';
     } else if (s.budget) {
       // งบครอบคลุมบัตรด้วย จึงหักส่วนที่รูดแล้วออกไม่ให้นับซ้ำ
-      living = Math.max(0, s.budget - fixed - v.next);
+      // ของที่ซื้อรอบนี้แล้วเปลี่ยนเป็นผ่อน ยังใช้งบเต็มราคาไปแล้ว ส่วนที่เลื่อนไปงวดหลังจึงไม่ใช่เงินที่จะเอาไปใช้สดได้
+      const deferred = state.recurring.filter((r) => r.bought >= s.start && r.bought <= today && r.no <= 2).reduce((t, r) => t + r.price - r.amount, 0);
+      living = Math.max(0, s.budget - fixed - v.next - deferred);
       source = 'budget';
     } else return { ready: false, reason: 'ตั้งงบ หรือจดรายจ่ายให้ครบ 14 วันก่อน' };
     fixed = round(fixed);
@@ -507,7 +509,7 @@
   function toInstallment(state, old, v, billed, name, today) {
     const x = installment(v.price, v.months, v.rate);
     state.tx = state.tx.filter((t) => t !== old);
-    state.recurring.push({ id: newId(), name, type: 'out', cat: old.cat, wallet: old.wallet, ...v, amount: x.amount, next: billed, day: Number(billed.slice(8)) });
+    state.recurring.push({ id: newId(), name, type: 'out', cat: old.cat, wallet: old.wallet, ...v, amount: x.amount, next: billed, day: Number(billed.slice(8)), ...(v.no === 1 && { bought: old.date }) });
     postRecurring(state, today);
     return x;
   }

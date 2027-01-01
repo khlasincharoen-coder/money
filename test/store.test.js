@@ -453,3 +453,19 @@ test('a recorded card expense turns into an installment in place of the full pay
   assert.deepStrictEqual(s.tx.map((t) => [t.amount, t.plan]), [[400.67, 'principal'], [8.89, 'interest']]);
   assert.deepStrictEqual([s.recurring.length, s.recurring[0].no, s.recurring[0].next], [1, 2, '2030-02-02']);
 });
+
+test('after converting, the next round gains exactly what the installment advice promised', () => {
+  for (const days of [1, 30]) {
+    const s = Store.newState();
+    s.paydays = ['2030-01-01', '2030-02-01'];
+    s.totalBudget = 11000;
+    s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+    s.tx.push(tx('2030-01-20', 10000, { type: 'in', cat: 'income', wallet: 'bank' }), tx('2030-01-20', 1202, { id: 'a', wallet: 'card' }));
+    // 30 วัน: ประมาณรายจ่ายสดจากที่จดจริง
+    if (days === 30) s.tx.push(tx('2029-12-22', 11000, { wallet: 'cash' }));
+    const before = Store.planner(s, '2030-01-20');
+    const [three] = Store.compareTerms(before.items, -before.free, 0.74).options;
+    Store.toInstallment(s, s.tx.find((t) => t.id === 'a'), { price: 1202, months: 3, no: 1, rate: 0.74 }, '2030-01-20', 'shop', '2030-01-20');
+    assert.strictEqual(Store.planner(s, '2030-01-20').free, Store.round(before.free + three.relief), before.source);
+  }
+});

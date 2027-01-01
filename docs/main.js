@@ -419,17 +419,18 @@ function plannerCard() {
   const rate = h('input', { inputmode: 'decimal', value: '0.74' });
   const which = h('div');
   const buy = h('p');
-  // จำนวนเดือนที่ผู้ใช้แตะเลือกดู ถ้ายังไม่เลือกใช้แบบที่แนะนำ
+  // สิ่งที่ผู้ใช้แตะเลือก: จำนวนเดือน และรายการที่จะเปลี่ยนเป็นผ่อน ยังไม่เลือกปุ่มบันทึกจะกดไม่ได้
   let chosen = null;
-  const convert = (item, months, percent) => {
-    const old = state.tx.find((t) => t.id === item.id);
-    const name = old.note || catName(old.cat);
-    const x = Store.installment(old.amount, months, percent);
-    if (!confirm(`เปลี่ยน ${name} ${baht(old.amount)} บาท เป็นผ่อน ${months} เดือน เดือนละ ${baht(x.amount)} บาท\nกดตกลงเมื่อธนาคารอนุมัติให้ผ่อนแล้ว`)) return;
+  const selected = new Set();
+  const room = (n) => (n < 0 ? `รอบหน้ายังขาด ${baht(-n)} บาท` : `รอบหน้ามีช่องว่างให้ใช้จ่ายได้ ${baht(n)} บาท`);
+  const convert = (items, months, percent) => {
+    const olds = items.map((item) => state.tx.find((t) => t.id === item.id));
+    const lines = olds.map((old) => `${old.note || catName(old.cat)} ${baht(old.amount)} บาท เดือนละ ${baht(Store.installment(old.amount, months, percent).amount)}`);
+    if (!confirm(`เปลี่ยนเป็นผ่อน ${months} เดือน\n${lines.join('\n')}\nกดตกลงเมื่อธนาคารอนุมัติให้ผ่อนแล้ว`)) return;
     const before = { tx: [...state.tx], recurring: [...state.recurring] };
-    Store.toInstallment(state, old, { price: old.amount, months, no: 1, rate: percent }, old.date, name, today());
+    for (const old of olds) Store.toInstallment(state, old, { price: old.amount, months, no: 1, rate: percent }, old.date, old.note || catName(old.cat), today());
     save();
-    toast(`ตั้งผ่อน ${months} เดือนแล้ว เดือนละ ${baht(x.amount)} บาท`, { undo: () => { Object.assign(state, before); save(); render(); } });
+    toast(`ตั้งผ่อน ${olds.length} รายการ ${months} เดือนแล้ว`, { undo: () => { Object.assign(state, before); save(); render(); } });
     render();
   };
   const sync = () => {
@@ -443,18 +444,29 @@ function plannerCard() {
     else {
       const { options, best } = Store.compareTerms(found.items, -found.free, percent);
       const shown = options.find((o) => o.months === chosen) || best;
+      const marked = shown ? shown.picked.filter((t) => selected.has(t.id)) : [];
+      const after = Store.round(found.free + marked.reduce((sum, t) => sum + t.amount - t.monthly, 0));
       which.replaceChildren(h('div', { className: 'bad' }, `เงินรอบหน้าจะขาดราว ${baht(-found.free)} บาท`),
         ...(best ? [
           h('h2', null, `แนะนำ ผ่อน ${best.months} เดือน`),
           h('small', null, best.short ? `ยังขาดอีก ${baht(best.short)} บาท ต้องลดรายจ่ายอื่นด้วย` : 'พอส่วนที่ขาด และเสียดอกเบี้ยน้อยที่สุด'),
-          ...shown.picked.map((t) => h('button', { type: 'button', className: 'plan-item', onclick: () => convert(t, shown.months, percent) },
-            h('span', null, t.note || catName(t.cat), h('small', null, thai(t.date))), h('b', null, baht(t.amount)),
-            h('small', { className: 'tap' }, `แตะเพื่อเปลี่ยนเป็นผ่อน ${shown.months} เดือน`))),
-          h('small', null, 'แตะจำนวนเดือนข้างล่างเพื่อเปลี่ยนตัวเลือก'),
-          ...options.map((o) => h('button', { type: 'button', className: o === shown ? 'plan-term on' : 'plan-term', 'aria-pressed': String(o === shown), onclick: () => { chosen = o.months; sync(); } },
-            h('span', null, `${o.months} เดือน${o === best ? ' (แนะนำ)' : ''}`,
-              h('small', null, `ดอกเบี้ยรวม ${baht(o.interest)}${o.short ? ` · รอบหน้ายังขาด ${baht(o.short)} บาท` : ` · รอบหน้าเหลือ ${baht(Store.round(o.relief + found.free))} บาท`}`)),
-            h('b', null, `${baht(o.monthly)}/เดือน`))),
+          ...shown.picked.map((t) => h('button', {
+            type: 'button', className: selected.has(t.id) ? 'plan-item on' : 'plan-item', 'aria-pressed': String(selected.has(t.id)),
+            onclick: () => { chosen = shown.months; if (!selected.delete(t.id)) selected.add(t.id); sync(); },
+          },
+          h('span', null, t.note || catName(t.cat), h('small', null, thai(t.date))), h('b', null, baht(t.amount)),
+          h('small', { className: 'tap' }, selected.has(t.id) ? '✓ เลือกแล้ว' : 'แตะเพื่อเลือก'))),
+          h('small', null, 'แตะจำนวนเดือน'),
+          ...options.map((o) => h('button', {
+            type: 'button', className: o.months === chosen ? 'plan-term on' : 'plan-term', 'aria-pressed': String(o.months === chosen),
+            // แตะจำนวนเดือน เลือกรายการที่แนะนำของแบบนั้นให้ครบ
+            onclick: () => { chosen = o.months; selected.clear(); for (const t of o.picked) selected.add(t.id); sync(); },
+          },
+          h('span', null, `${o.months} เดือน${o === best ? ' (แนะนำ)' : ''}`,
+            h('small', null, `ดอกเบี้ยรวม ${baht(o.interest)}`), h('small', null, room(Store.round(found.free + o.relief)))),
+          h('b', null, `${baht(o.monthly)}/เดือน`))),
+          marked.length ? h('small', null, `เลือก ${marked.length} รายการ ผ่อน ${shown.months} เดือน · ${room(after)}`) : null,
+          Object.assign(h('button', { type: 'button', className: 'plan-save', onclick: () => convert(marked, shown.months, percent) }, 'บันทึกเป็นผ่อนชำระ'), { disabled: !marked.length }),
         ] : [h('small', null, 'ไม่มีรายการบัตรที่ยังเปลี่ยนเป็นผ่อนได้ ต้องลดรายจ่าย')]));
     }
     const value = toAmount(price.value);
