@@ -371,3 +371,16 @@ test("today's number stays fixed during the day and leftovers move to the follow
   const last = Store.summary(s, '2030-01-10');
   assert.deepStrictEqual([last.quota, last.tomorrow], [890, null]);
 });
+
+test('an expense entered ahead of time is taken off the budget first and does not eat its own day', () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-01', '2030-01-11'];
+  s.totalBudget = 1000;
+  s.tx.push(tx('2030-01-08', 100));
+  Store.postRecurring(s, '2030-01-01');
+  for (let d = 1; d <= 10; d++) {
+    const day = `2030-01-${String(d).padStart(2, '0')}`;
+    assert.deepStrictEqual([Store.summary(s, day).quota, Store.summary(s, day).todayLeft], [90, 90], day);
+    s.tx.push(tx(day, 90));
+  }
+});

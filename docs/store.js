@@ -92,12 +92,12 @@
     const budget = state.budgetCycle && state.budgetCycle !== c.start ? 0 : totalBudget(state);
     const daysLeft = daysBetween(today, c.end) + 1;
     const daysGone = daysBetween(c.start, today) + 1;
-    const daily = sum(out.filter((t) => t.date <= today && !t.recurring)) / daysGone;
-    const fixed = sum(out.filter((t) => t.date <= today && t.recurring));
+    const daily = sum(out.filter((t) => t.date <= today && !t.recurring && !t.planned)) / daysGone;
+    const fixed = sum(out.filter((t) => t.date <= today && (t.recurring || t.planned)));
     const reserved = round(upcoming + later);
     const left = round(budget - spent - reserved);
-    // งวดผ่อนและรายการประจำที่ลงวันนี้ ไม่นับเป็นการใช้ของวันนี้ จึงถูกเฉลี่ยทั้งรอบ
-    const dailyToday = sum(out.filter((t) => t.date === today && !t.recurring));
+    // งวดผ่อน รายการประจำ และรายจ่ายที่จดล่วงหน้าไว้ เมื่อถึงวันนี้ ไม่นับเป็นการใช้ของวันนี้ จึงถูกเฉลี่ยทั้งรอบ
+    const dailyToday = sum(out.filter((t) => t.date === today && !t.recurring && !t.planned));
     // ตัวเลขของวันนี้คิดจากยอดต้นวัน จึงนิ่งทั้งวัน ส่วนที่เหลือหรือเกินไปเฉลี่ยให้วันถัดไป
     const quota = budget ? Math.floor((left + dailyToday) / daysLeft) : null;
     const todayLeft = budget ? Math.floor(quota - dailyToday) : null;
@@ -465,6 +465,10 @@
 
   function postRecurring(state, today) {
     let added = 0;
+    // รายจ่ายที่จดวันล่วงหน้าถูกกันจากงบแล้ว พอถึงวันจึงต้องไม่นับเป็นการใช้ของวันนั้นซ้ำ
+    for (const t of state.tx) {
+      if (t.type === 'out' && t.date > today && !t.planned) { t.planned = true; added++; }
+    }
     for (const r of state.recurring) {
       while (r.next <= today && !(r.months && r.no > r.months)) {
         const entry = { date: r.next, type: r.type, cat: r.cat, wallet: r.wallet, recurring: true };

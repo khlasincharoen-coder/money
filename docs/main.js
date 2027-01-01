@@ -107,6 +107,7 @@ const toAmount = (v) => { const n = Store.round(Number(String(v).replace(/,/g, '
 
 function addTx(t) {
   const added = { id: Store.newId(), ...t };
+  if (added.type === 'out' && added.date > today()) added.planned = true;
   state.tx.push(added);
   save();
   return added;
@@ -638,6 +639,7 @@ function entryForm() {
       // แก้รายการเดิม เก็บของเดิมไว้ให้เลิกทำได้
       const before = { ...old };
       Object.assign(old, t);
+      if (old.type === 'out' && old.date > today()) old.planned = true;
       save();
       toast(`แก้รายการแล้ว ${baht(value)} บาท`, { undo: () => { state.tx[state.tx.indexOf(old)] = before; save(); render(); } });
       return back();
