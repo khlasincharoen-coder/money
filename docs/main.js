@@ -348,7 +348,8 @@ function home() {
   return [
     startCard(),
     ...savingCards(),
-    card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
+    card(null, h('div', { className: 'countdown' }, s.guessed === 'none' || s.guessed === 'end' ? 'ถึงสิ้นรอบ อีก ' : 'ก่อนเงินเดือนออก อีก ', h('b', null, String(s.daysLeft)), ' วัน (รวมวันนี้)'),
+      head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
     budgetCard(),
     cardDueCard(),
     survivalCard(),
@@ -1031,6 +1032,11 @@ function refresh() {
   if (!loadError && Store.postRecurring(state, today())) save();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'home') { refresh(); render(); } });
+// เปิดแอปค้างไว้ข้ามเที่ยงคืน ตัวเลขและตัวนับวันต้องเปลี่ยนเอง
+let shownDay = today();
+setInterval(() => {
+  if (today() !== shownDay && tab === 'home') { shownDay = today(); refresh(); render(); }
+}, 30000);
 navigator.storage?.persist?.();
 refresh();
 if (state.totalBudget && !state.budgetCycle) setBudget(state.totalBudget);
