@@ -444,3 +444,12 @@ test('installment advice compares 3, 6 and 10 months and picks the cheapest one 
   assert.strictEqual(Store.compareTerms(items, 900, 0.74).best.months, 6);
   assert.strictEqual(Store.judgeTerms({ level: 'ok', free: 250 }, 1202, 0.74).months, 6);
 });
+
+test('a recorded card expense turns into an installment in place of the full payment', () => {
+  const s = Store.newState();
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  s.tx.push(tx('2030-01-02', 1202, { id: 'a', wallet: 'card' }));
+  Store.toInstallment(s, s.tx[0], { price: 1202, months: 3, no: 1, rate: 0.74 }, '2030-01-02', 'shop', '2030-01-20');
+  assert.deepStrictEqual(s.tx.map((t) => [t.amount, t.plan]), [[400.67, 'principal'], [8.89, 'interest']]);
+  assert.deepStrictEqual([s.recurring.length, s.recurring[0].no, s.recurring[0].next], [1, 2, '2030-02-02']);
+});

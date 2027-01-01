@@ -503,6 +503,15 @@
     return { options, best };
   }
 
+  // เปลี่ยนรายจ่ายบัตรที่จดแล้วเป็นรายการผ่อน v = { price, months, no, rate } งวดถัดไปขึ้นวันที่ billed
+  function toInstallment(state, old, v, billed, name, today) {
+    const x = installment(v.price, v.months, v.rate);
+    state.tx = state.tx.filter((t) => t !== old);
+    state.recurring.push({ id: newId(), name, type: 'out', cat: old.cat, wallet: old.wallet, ...v, amount: x.amount, next: billed, day: Number(billed.slice(8)) });
+    postRecurring(state, today);
+    return x;
+  }
+
   // ของชิ้นใหม่: แนะนำจำนวนเดือนที่สั้นที่สุดที่ผ่อนไหว
   function judgeTerms(found, price, rate) {
     const all = TERMS.map((months) => ({ months, ...judge(found, price, months, rate) }));
@@ -633,7 +642,7 @@
     return upgrade(data);
   }
 
-  const api = { compareTerms, judgeTerms, newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { toInstallment, compareTerms, judgeTerms, newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

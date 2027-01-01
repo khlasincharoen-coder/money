@@ -62,3 +62,8 @@ nav button.on { color: var(--pink); font-weight: 700; }
 .countdown { white-space: nowrap; font-size: clamp(.74rem, 4vw, 1rem); font-weight: 700; line-height: 1.5; }
 .countdown b { font-size: 1.5em; font-weight: 700; }
 .big.ratio { font-size: clamp(2rem, 11vw, 2.8rem); }
+button.plan-item, button.plan-term { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: center; width: 100%; margin: 6px 0; padding: 10px 12px; text-align: left; font: inherit; font-weight: 400; color: inherit; background: #fff; border: 1px solid #ccc; border-radius: 12px; }
+button.plan-item { border: 2px solid var(--pink); }
+button.plan-item small, button.plan-term small { display: block; }
+button.plan-item .tap { grid-column: 1 / -1; color: var(--pink); font-weight: 700; }
+button.plan-term.on { border: 2px solid var(--pink); background: #fdf1f4; }
