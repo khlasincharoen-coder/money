@@ -358,8 +358,8 @@ function cardDueCard() {
   };
   return card('เงินรอจ่ายบัตร', rows.map(({ w, p }) => [
     many ? h('b', null, w.name) : null,
-    p.remaining > 0 ? h('div', { className: 'row' }, `บิลตัดรอบ ${thai(p.closed)} จ่ายภายใน ${thai(p.due)}`, h('b', { className: p.late ? 'bad' : '' }, bahtU(p.remaining))) : null,
-    p.unbilled > 0 ? h('div', { className: 'row' }, `รูดสะสม เข้าบิล ${thai(p.nextClose)} จ่ายภายใน ${thai(p.nextDue)}`, h('b', null, bahtU(p.unbilled))) : null,
+    p.remaining > 0 ? h('div', { className: 'row' }, h('span', null, 'บิลที่ต้องจ่าย', h('small', null, `ตัดรอบ ${thai(p.closed)} · จ่ายภายใน ${thai(p.due)}`)), h('b', { className: p.late ? 'bad' : '' }, bahtU(p.remaining))) : null,
+    p.unbilled > 0 ? h('div', { className: 'row' }, h('span', null, 'รูดสะสมรอบนี้', h('small', null, `เข้าบิล ${thai(p.nextClose)} · จ่ายภายใน ${thai(p.nextDue)}`)), h('b', null, bahtU(p.unbilled))) : null,
     p.pay ? h('small', { className: p.pay === 'late' || p.pay === 'after' ? 'bad' : '' }, PAY[p.pay](p)) : null,
     p.remaining > 0 && !p.confirmed ? h('small', null, 'ยอดบิลคิดจากรายการที่จด ใส่ยอดตามใบแจ้งหนี้ได้ที่หน้ากระเป๋า') : null,
   ]).flat());
