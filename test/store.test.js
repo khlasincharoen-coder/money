@@ -333,3 +333,24 @@ test('calendar shows recurring due dates after today, savings marked, past dates
   assert.strictEqual(Store.dueOn(s, '2030-01-12', '2030-01-01', '2030-01-31').length, 1); // วันที่ 10 ผ่านไปแล้ว
   assert.deepStrictEqual(Store.dueOn(s, '2030-01-01', '2030-02-01', '2030-02-28').map((x) => x.date), ['2030-02-10', '2030-02-15']);
 });
+
+test('card plan splits the closed bill from new charges and says when pay comes', () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-26', '2030-02-26'];
+  s.wallets.push({ id: 'c', name: 'บัตร', kind: 'card', opening: 0, card: { close: 17, due: 1 } });
+  const card = s.wallets[3];
+  s.tx.push(tx('2030-01-10', 2000, { wallet: 'c' }), tx('2030-01-20', 1500, { wallet: 'c' }));
+  let p = Store.cardPlan(s, card, '2030-01-22');
+  assert.deepStrictEqual([p.closed, p.due, p.remaining, p.unbilled, p.nextClose, p.nextDue, p.pay, p.payday],
+    ['2030-01-17', '2030-02-01', 2000, 1500, '2030-02-17', '2030-03-01', 'before', '2030-01-26']);
+  assert.strictEqual(Store.cardPlan(s, card, '2030-01-27').pay, 'got');
+  assert.strictEqual(Store.cardPlan(s, card, '2030-02-01').pay, 'got'); // วันครบกำหนดยังไม่เลย
+  assert.strictEqual(Store.cardPlan(s, card, '2030-02-02').pay, 'late');
+  // จ่ายเต็มแล้ว ไม่มีบิลค้าง เหลือแต่ยอดรูดสะสม
+  s.tx.push(tx('2030-01-28', 2000, { type: 'move', cat: 'card', wallet: 'bank', to: 'c' }));
+  p = Store.cardPlan(s, card, '2030-01-29');
+  assert.deepStrictEqual([p.remaining, p.unbilled, p.pay], [0, 1500, null]);
+  // เงินเดือนเข้าหลังวันครบกำหนด ต้องใช้เงินที่มีอยู่
+  s.paydays = ['2030-02-05'];
+  assert.strictEqual(Store.cardPlan(s, card, '2030-01-22').pay, 'after');
+});

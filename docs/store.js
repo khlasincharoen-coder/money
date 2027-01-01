@@ -289,6 +289,26 @@
     return { closed, due: dueDate, amount, confirmed, remaining, unbilled: Math.max(0, round(owed - remaining)) };
   }
 
+  // เงินรอจ่ายบัตร: บิลที่ตัดรอบแล้วยังไม่จ่าย แยกจากยอดที่รูดสะสมหลังตัดรอบ
+  // และบอกว่าเงินเดือนเข้าก่อนหรือหลังวันครบกำหนด เพื่อกันเงินจ่ายบิลก่อนใช้ส่วนอื่น
+  function cardPlan(state, w, today) {
+    const c = cardStatus(state, w, today);
+    const nextClose = addMonth(c.closed.slice(0, 8) + '01', 1, w.card.close);
+    let nextDue = addMonth(nextClose.slice(0, 8) + '01', 0, w.card.due);
+    if (nextDue <= nextClose) nextDue = addMonth(nextClose.slice(0, 8) + '01', 1, w.card.due);
+    const days = [...state.paydays].sort();
+    const gotPay = days.filter((d) => d > c.closed && d <= today).pop() || null;
+    const nextPay = days.find((d) => d > today) || null;
+    let pay = null;
+    if (c.remaining > 0) {
+      if (c.due < today) pay = 'late';
+      else if (gotPay) pay = 'got';
+      else if (nextPay && nextPay <= c.due) pay = 'before';
+      else pay = 'after';
+    }
+    return { ...c, nextClose, nextDue, late: c.remaining > 0 && c.due < today, pay, payday: pay === 'got' ? gotPay : nextPay };
+  }
+
   // วงเงินบัตร: ราคาผ่อนใช้วงเงินตั้งแต่แรก และคืนเมื่อจ่ายบิล ดอกเบี้ยที่ยังต้องจ่ายหักด้วยเพื่อไม่ให้ดูเหลือเกินจริง
   function credit(state, w, today) {
     const c = cardStatus(state, w, today);
@@ -549,7 +569,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, period, upcomingList, dueOn, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

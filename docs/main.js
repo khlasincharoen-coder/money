@@ -333,6 +333,7 @@ function home() {
     ...savingCards(),
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
     budgetCard(),
+    cardDueCard(),
     survivalCard(),
     card('จดด่วน', quick.length ? h('div', { className: 'chips' }, quick)
       : [h('small', null, 'ปุ่มจดรายการที่ซื้อบ่อยในแตะเดียว'), h('button', { className: 'soft', onclick: () => go('settings', 'quick-name') }, 'ตั้งปุ่มจดด่วน')]),
@@ -340,6 +341,28 @@ function home() {
     backupReminder(),
     card('ล่าสุด', txList(state.tx.slice(-8), 'ยังไม่มีรายการ')),
   ];
+}
+
+// เงินรอจ่ายบัตร: ยอดบิลที่ต้องกันไว้ แยกจากยอดที่รูดสะสมของบิลถัดไป ซ่อนเมื่อไม่มียอดค้าง
+function cardDueCard() {
+  const now = today();
+  const rows = state.wallets.filter((w) => w.card).map((w) => ({ w, p: Store.cardPlan(state, w, now) }))
+    .filter(({ p }) => p.remaining > 0 || p.unbilled > 0);
+  if (!rows.length) return null;
+  const many = rows.length > 1;
+  const PAY = {
+    late: (p) => `เลยวันครบกำหนด ${thai(p.due)} แล้ว ถ้ายังไม่จ่ายให้จ่ายเต็มยอดทันที ถ้าจ่ายแล้วให้จดเป็นการจ่ายบิลบัตร`,
+    got: (p) => `เงินเดือนเข้าแล้วเมื่อ ${thai(p.payday)} กันเงิน ${baht(p.remaining)} บาทไว้จ่ายบิลนี้ก่อน ที่เหลือจึงเป็นเงินใช้ของรอบใหม่`,
+    before: (p) => `เงินเดือนเข้า ${thai(p.payday)} ก่อนวันครบกำหนด พอเงินเข้าให้กัน ${baht(p.remaining)} บาทไว้จ่ายบิลนี้ก่อน`,
+    after: () => 'เงินเดือนรอบถัดไปเข้าหลังวันครบกำหนด ต้องใช้เงินที่มีอยู่ตอนนี้จ่ายบิลนี้',
+  };
+  return card('เงินรอจ่ายบัตร', rows.map(({ w, p }) => [
+    many ? h('b', null, w.name) : null,
+    p.remaining > 0 ? h('div', { className: 'row' }, `บิลตัดรอบ ${thai(p.closed)} จ่ายภายใน ${thai(p.due)}`, h('b', { className: p.late ? 'bad' : '' }, bahtU(p.remaining))) : null,
+    p.unbilled > 0 ? h('div', { className: 'row' }, `รูดสะสม เข้าบิล ${thai(p.nextClose)} จ่ายภายใน ${thai(p.nextDue)}`, h('b', null, bahtU(p.unbilled))) : null,
+    p.pay ? h('small', { className: p.pay === 'late' || p.pay === 'after' ? 'bad' : '' }, PAY[p.pay](p)) : null,
+    p.remaining > 0 && !p.confirmed ? h('small', null, 'ยอดบิลคิดจากรายการที่จด ใส่ยอดตามใบแจ้งหนี้ได้ที่หน้ากระเป๋า') : null,
+  ]).flat());
 }
 
 function insightCard() {
