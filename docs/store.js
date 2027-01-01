@@ -168,9 +168,7 @@
   }
 
   // เสนองบเมื่อจดรายรับแล้วแต่รอบนี้ยังไม่มีงบ = รายรับ ลบบิลบัตรที่ต้องจ่ายจากเงินก้อนนี้ (ทั้งที่จ่ายแล้วและยังค้าง)
-  function budgetPlan(state, today) {
-    const s = summary(state, today);
-    if (s.budget || !s.income) return null;
+  function roundMoney(state, today, s) {
     let bill = 0;
     for (const w of state.wallets) {
       if (!w.card) continue;
@@ -181,6 +179,11 @@
     const before = { tx: state.tx.filter((t) => t.date < s.start) };
     const cash = round(state.wallets.filter((w) => !w.card && w.kind !== 'save').reduce((n, w) => n + balance(before, w), 0));
     return { start: s.start, income: s.income, bill: round(bill), cash, ...proposeBudget(s.income, round(bill), cash, false) };
+  }
+
+  function budgetPlan(state, today) {
+    const s = summary(state, today);
+    return s.budget || !s.income ? null : roundMoney(state, today, s);
   }
 
   // งบที่แนะนำ: เฉลี่ยจากรอบที่จดครบ ไม่เกิน 3 รอบ ถ้ายังไม่มีใช้ข้อมูลอย่างน้อย 14 วันมาประมาณ ปัดขึ้นเป็นหลักร้อย
@@ -209,7 +212,10 @@
       }
       if (value > 0) amounts[id] = Math.ceil(round(value) / 100) * 100;
     }
-    return { ready: true, cycles: full.length, have, amounts };
+    // เพดานคือเงินที่มีจริงของรอบนี้ (รายรับ หักส่วนที่เงินเดิมจ่ายบิลบัตรไม่พอ บวกเงินที่เลือกยกมา) กันเสนองบเกินตัว
+    const s = summary(state, today);
+    const usable = s.income ? Math.floor(roundMoney(state, today, s).budget + (s.budget ? state.budgetCarry || 0 : 0)) : null;
+    return { usable, ready: true, cycles: full.length, have, amounts };
   }
 
   // สรุปรูปแบบการใช้ 30 วันล่าสุด ใช้ได้เมื่อจดรายจ่ายมาแล้วครบ 30 วัน

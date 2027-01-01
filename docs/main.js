@@ -874,23 +874,26 @@ function proposalCard() {
       },
     }, 'ดูงบที่แนะนำ'));
   }
-  const suggested = Store.round(Object.values(proposal.amounts).reduce((a, b) => a + b, 0));
+  const average = Store.round(Object.values(proposal.amounts).reduce((a, b) => a + b, 0));
+  const capped = proposal.usable !== null && average > proposal.usable;
+  const suggested = capped ? proposal.usable : average;
   const amount = h('input', { inputmode: 'decimal', 'aria-label': 'งบที่แนะนำ', value: String(suggested) });
   const warn = h('div', { className: 'bad' });
   const sync = () => {
     const budget = toAmount(amount.value) || 0;
-    warn.textContent = s.income && budget > s.income ? `เกินรายรับที่จดในรอบนี้ ${baht(Store.round(budget - s.income))} บาท` : '';
+    warn.textContent = proposal.usable !== null && budget > proposal.usable ? `เกินเงินที่มีของรอบนี้ ${baht(Store.round(budget - proposal.usable))} บาท` : '';
   };
   amount.oninput = sync;
   sync();
   return card('งบที่แนะนำ',
     h('small', null, proposal.cycles ? `เฉลี่ยจาก ${proposal.cycles} รอบที่จดครบ` : `ประมาณจากข้อมูล ${proposal.have} วัน ยังคลาดได้มาก โดยเฉพาะถ้ามีของชิ้นใหญ่`),
+    capped ? h('div', { className: 'bad' }, `ที่ผ่านมาใช้ราว ${baht(average)} บาทต่อรอบ แต่รอบนี้มีเงิน ${baht(proposal.usable)} บาท จึงเสนอเท่าที่มี ต้องใช้น้อยลง ${baht(Store.round(average - proposal.usable))} บาท`) : null,
     field(`งบรอบนี้ (งบเดิม ${baht(s.budget)})`, amount), warn,
     h('div', { className: 'row' }, h('button', {
       onclick: () => {
         const value = toAmount(amount.value);
         if (!value) return showError(amount, 'ใส่ยอดงบก่อน');
-        setBudget(value);
+        editBudget(value);
         toast(`ตั้งงบรอบนี้ ${baht(value)} บาทแล้ว`);
         proposal = null;
         render();

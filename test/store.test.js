@@ -384,3 +384,14 @@ test('an expense entered ahead of time is taken off the budget first and does no
     s.tx.push(tx(day, 90));
   }
 });
+
+test('the suggested budget knows how much money this cycle really has', () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-01', '2030-02-01'];
+  s.tx.push(tx('2030-01-01', 1000, { type: 'in', cat: 'income', wallet: 'bank' }), tx('2030-01-02', 900));
+  assert.strictEqual(Store.suggestBudgets(s, '2030-01-15').usable, 1000);
+  // จ่ายบิลบัตรของรอบนี้ 300 โดยไม่มีเงินเดิม จึงเหลือตั้งงบได้ 700
+  s.wallets.push({ id: 'card', name: 'card', opening: -300, card: { close: 17, due: 1 } });
+  s.tx.push(tx('2030-01-03', 300, { type: 'move', wallet: 'bank', to: 'card' }));
+  assert.strictEqual(Store.suggestBudgets(s, '2030-01-15').usable, 700);
+});
