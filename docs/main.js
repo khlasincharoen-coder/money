@@ -311,6 +311,21 @@ function backupReminder() {
     h('div', { className: 'row' }, h('button', { onclick: backup }, 'สำรองตอนนี้')));
 }
 
+// วันนี้เหลือเท่าไรจากตัวเลขของวันนี้ ใช้เกินเท่าไร และกระทบวันถัดไปอย่างไร
+function todayHead(s) {
+  const over = Store.round(s.dailyToday - s.quota);
+  let next = null;
+  if (s.left < 0) next = h('div', { className: 'bad' }, `งบรอบนี้หมดแล้ว เกินงบ ${baht(-s.left)} บาท`);
+  else if (s.tomorrow !== null) next = h('div', { className: s.tomorrow < s.quota ? 'bad' : '' }, `ตั้งแต่พรุ่งนี้ ใช้ได้วันละ ${baht(s.tomorrow)} บาท ถึง ${thai(s.end)}`);
+  else next = h('div', null, 'วันนี้เป็นวันสุดท้ายของรอบ');
+  return [
+    h('div', null, over > 0 ? 'วันนี้ใช้เกินแล้ว' : 'วันนี้ใช้ได้อีก'),
+    bigMoney(over > 0 ? over : s.todayLeft, over > 0 || s.todayLeft < 0 ? 'bad' : 'good'),
+    h('div', null, `ตัวเลขของวันนี้ ${baht(s.quota)} บาท ใช้ไป ${baht(s.dailyToday)} บาท`),
+    next,
+  ];
+}
+
 function home() {
   const s = Store.summary(state, today());
   const quick = state.quick.map((q) => h('button', {
@@ -323,9 +338,8 @@ function home() {
   }, `${q.name} ${baht(q.amount)}`));
   const head = s.todayLeft === null
     ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), budgetEditor(0)]
-    : [h('div', null, 'วันนี้ใช้ได้อีก'), bigMoney(s.todayLeft, s.todayLeft < 0 ? 'bad' : 'good'),
-      h('div', null, `เฉลี่ยจากงบ ใช้ได้วันละ ${baht(s.perDay)} บาท ถึง ${thai(s.end)}`),
-      h('small', null, `เหลือ ${baht(s.left)} บาท สำหรับ ${s.daysLeft} วัน` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : '')),
+    : [...todayHead(s),
+      h('small', null, `งบรอบนี้เหลือ ${baht(s.left)} บาท` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : '')),
       budgetEditor(s.budget)];
   const note = { none: 'ยังไม่ได้ใส่วันเงินเดือนเข้า จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินเดือนเข้าครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินเดือนเข้าแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
@@ -483,7 +497,7 @@ function overview() {
       withBudget ? h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, bahtU(s.budget))) : null,
       budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
       h('div', { className: 'row' }, periodMode === 'month' ? 'คาดว่าสิ้นเดือนใช้รวม' : 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: budget && s.forecast > s.budget ? 'bad' : '' }, bahtU(s.forecast))),
-      budget ? h('div', { className: 'row' }, `เฉลี่ยใช้ได้วันละ (ถึง ${thai(s.end)})`, h('b', { className: s.perDay < 0 ? 'bad' : '' }, bahtU(s.perDay))) : null,
+      budget ? h('div', { className: 'row' }, 'ตัวเลขใช้ได้ของวันนี้', h('b', { className: s.quota < 0 ? 'bad' : '' }, bahtU(s.quota))) : null,
       withBudget && s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
       withBudget ? null : h('small', null, 'งบตั้งไว้ต่อรอบเงินเดือน สลับเป็น "ตามรอบเงินเดือน" เพื่อเทียบกับงบ'),
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),

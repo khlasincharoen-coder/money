@@ -174,7 +174,8 @@ test('planner suggests converting the largest card items when next salary is sho
   assert.strictEqual(Store.judge(found, 100, 3, 0).choice, 'no');
   assert.strictEqual(Store.judge({ ...found, free: 500 }, 1200, 3, 1).choice, 'split');
   assert.strictEqual(Store.judge({ ...found, free: 500 }, 400, 3, 1).choice, 'full');
-  assert.strictEqual(Store.summary(s, '2030-01-25').perDay, Math.floor((14000 - 9600) / 28));
+  const after = Store.summary(s, '2030-01-25');
+  assert.deepStrictEqual([after.quota, after.todayLeft, after.tomorrow], [178, -422, 162]);
 });
 
 test('budget belongs to one cycle and is proposed from income minus the card bill', () => {
@@ -353,4 +354,20 @@ test('card plan splits the closed bill from new charges and says when pay comes'
   // เงินเดือนเข้าหลังวันครบกำหนด ต้องใช้เงินที่มีอยู่
   s.paydays = ['2030-02-05'];
   assert.strictEqual(Store.cardPlan(s, card, '2030-01-22').pay, 'after');
+});
+
+test("today's number stays fixed during the day and leftovers move to the following days", () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-01', '2030-01-11'];
+  s.totalBudget = 1000;
+  const spend = (amount) => { s.tx = [tx('2030-01-01', amount)]; };
+  const day1 = () => Store.summary(s, '2030-01-01');
+  spend(20);
+  assert.deepStrictEqual([day1().quota, day1().todayLeft, day1().tomorrow], [100, 80, 108]);
+  spend(50);
+  assert.deepStrictEqual([day1().quota, day1().tomorrow, Store.summary(s, '2030-01-02').quota], [100, 105, 105]);
+  spend(110);
+  assert.deepStrictEqual([day1().quota, day1().todayLeft, day1().tomorrow], [100, -10, 98]);
+  const last = Store.summary(s, '2030-01-10');
+  assert.deepStrictEqual([last.quota, last.tomorrow], [890, null]);
 });

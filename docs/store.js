@@ -98,7 +98,10 @@
     const left = round(budget - spent - reserved);
     // งวดผ่อนและรายการประจำที่ลงวันนี้ ไม่นับเป็นการใช้ของวันนี้ จึงถูกเฉลี่ยทั้งรอบ
     const dailyToday = sum(out.filter((t) => t.date === today && !t.recurring));
-    const todayLeft = budget ? Math.floor((left + dailyToday) / daysLeft - dailyToday) : null;
+    // ตัวเลขของวันนี้คิดจากยอดต้นวัน จึงนิ่งทั้งวัน ส่วนที่เหลือหรือเกินไปเฉลี่ยให้วันถัดไป
+    const quota = budget ? Math.floor((left + dailyToday) / daysLeft) : null;
+    const todayLeft = budget ? Math.floor(quota - dailyToday) : null;
+    const tomorrow = budget && daysLeft > 1 ? Math.floor(left / (daysLeft - 1)) : null;
     const forecast = round(fixed + reserved + daily * (daysGone + daysLeft - 1));
     const cats = state.cats.map((x) => {
       const used = sum(out.filter((t) => t.cat === x.id && t.date <= today));
@@ -108,8 +111,7 @@
     // เตือนเฉพาะเมื่อจดรายรับของรอบนี้แล้ว
     const usable = income + (state.budgetCarry || 0);
     const overIncome = income > 0 && budget > usable ? round(budget - usable) : 0;
-    const perDay = budget ? Math.floor(left / daysLeft) : null;
-    return { ...c, perDay, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+    return { ...c, quota, tomorrow, dailyToday, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
   }
 
   // รายจ่ายที่จะถึงในช่วงที่ดู: รายการเกิดซ้ำที่ยังไม่ถึงวัน และรายจ่ายที่จดวันล่วงหน้าไว้
