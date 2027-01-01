@@ -454,7 +454,7 @@ function plannerCard() {
             type: 'button', className: selected.has(t.id) ? 'plan-item on' : 'plan-item', 'aria-pressed': String(selected.has(t.id)),
             onclick: () => { chosen = shown.months; if (!selected.delete(t.id)) selected.add(t.id); sync(); },
           },
-          h('span', null, t.note || catName(t.cat), h('small', null, thai(t.date))), h('b', null, baht(t.amount)),
+          h('span', null, t.note || catName(t.cat), h('small', null, thai(t.date))), h('b', null, `${baht(t.amount)} บาท`),
           h('small', { className: 'tap' }, selected.has(t.id) ? '✓ เลือกแล้ว' : 'แตะเพื่อเลือก'))),
           h('small', null, 'แตะจำนวนเดือน'),
           ...options.map((o) => h('button', {
@@ -464,7 +464,7 @@ function plannerCard() {
           },
           h('span', null, `${o.months} เดือน${o === best ? ' (แนะนำ)' : ''}`,
             h('small', null, `ดอกเบี้ยรวม ${baht(o.interest)}`), h('small', null, room(Store.round(found.free + o.relief)))),
-          h('b', null, `${baht(o.monthly)}/เดือน`))),
+          h('b', null, `${baht(o.monthly)} บาท/เดือน`))),
           marked.length ? h('small', null, `เลือก ${marked.length} รายการ ผ่อน ${shown.months} เดือน · ${room(after)}`) : null,
           Object.assign(h('button', { type: 'button', className: 'plan-save', onclick: () => convert(marked, shown.months, percent) }, 'บันทึกเป็นผ่อนชำระ'), { disabled: !marked.length }),
         ] : [h('small', null, 'ไม่มีรายการบัตรที่ยังเปลี่ยนเป็นผ่อนได้ ต้องลดรายจ่าย')]));
@@ -604,7 +604,7 @@ function entryForm() {
   const wallet = select(state.wallets, old?.wallet || 'cash');
   const date = h('input', { type: 'date', value: old?.date || today() });
   const to = select(state.wallets, old?.to || 'cash');
-  const sources = ['เงินเดือน', 'เบี้ยประชุม', 'ค่าล่วงเวลา (โอที)', 'มีคนให้', 'อื่น ๆ'];
+  const sources = ['เงินเดือน', 'เบี้ยประชุม', 'ค่าล่วงเวลา (โอที)', 'ดอกเบี้ย', 'มีคนให้', 'อื่น ๆ'];
   const source = select(sources.map((name) => ({ id: name, name })), old?.source || sources[0]);
   const sourceField = field('ที่มาของรายรับ (ถ้าเลือกอื่น ๆ พิมพ์บอกช่องถัดไป)', source);
   const catField = field('หมวด', cat);
