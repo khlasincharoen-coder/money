@@ -434,3 +434,13 @@ test('money parked in savings to pay the card does not lower the budget or the d
   move(1000, 'save', 'bank', 'save');
   assert.strictEqual(Store.survival(s, '2030-01-20').held, 0);
 });
+
+test('installment advice compares 3, 6 and 10 months and picks the cheapest one that covers the gap', () => {
+  const items = [{ amount: 1202 }];
+  const { options, best } = Store.compareTerms(items, 419.78, 0.74);
+  assert.deepStrictEqual(options.map((o) => [o.months, o.monthly, o.interest, o.short]), [[3, 409.56, 26.67, 0], [6, 209.22, 53.34, 0], [10, 129.09, 88.9, 0]]);
+  assert.strictEqual(best.months, 3);
+  // 3 เดือนไม่พอ จึงขยับเป็นแบบที่พอ
+  assert.strictEqual(Store.compareTerms(items, 900, 0.74).best.months, 6);
+  assert.strictEqual(Store.judgeTerms({ level: 'ok', free: 250 }, 1202, 0.74).months, 6);
+});

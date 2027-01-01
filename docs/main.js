@@ -416,40 +416,44 @@ function plannerCard() {
   if (!state.wallets.some((w) => w.card)) return null;
   if (!found.ready) return card('ตัวช่วยเรื่องผ่อน', h('small', null, found.reason));
   const price = h('input', { inputmode: 'decimal', placeholder: 'ราคาของที่จะซื้อ' });
-  const months = h('input', { inputmode: 'numeric', value: '3' });
-  const rate = h('input', { inputmode: 'decimal', value: '0' });
+  const rate = h('input', { inputmode: 'decimal', value: '0.74' });
   const which = h('div');
   const buy = h('p');
   const sync = () => {
-    const [n, percent] = [Number(months.value), Number(rate.value || 0)];
-    if (!(Number.isInteger(n) && n >= 2 && percent >= 0 && percent < 10)) {
-      which.textContent = 'ใส่จำนวนเดือนตั้งแต่ 2 ขึ้นไป';
+    const percent = Number(rate.value || 0);
+    if (!(percent >= 0 && percent < 10)) {
+      which.textContent = 'ใส่ดอกเบี้ยต่อเดือนให้ถูกต้อง';
       buy.textContent = '';
       return;
     }
     if (found.free >= 0) which.replaceChildren(h('div', { className: 'good' }, 'ยอดบัตรที่รูดแล้ว ยังไม่จำเป็นต้องผ่อน จ่ายเต็มได้'));
     else {
-      const x = Store.pickInstallments(found.items, -found.free, n, percent);
+      const { options, best } = Store.compareTerms(found.items, -found.free, percent);
       which.replaceChildren(h('div', { className: 'bad' }, `เงินรอบหน้าจะขาดราว ${baht(-found.free)} บาท`),
-        ...x.picked.map((t) => h('div', { className: 'row' }, h('span', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} เต็ม ${baht(t.amount)}`)), h('b', null, `${baht(t.monthly)}/เดือน`))),
-        h('small', null, x.picked.length ? `ถ้าผ่อนรายการข้างบน ดอกเบี้ยรวม ${baht(x.interest)} บาท${x.short ? ` และยังขาดอีก ${baht(x.short)} บาท ต้องลดรายจ่ายอื่นด้วย` : ''}` : 'ไม่มีรายการบัตรที่ยังเปลี่ยนเป็นผ่อนได้ ต้องลดรายจ่าย'));
+        ...(best ? [
+          h('h2', null, `แนะนำ ผ่อน ${best.months} เดือน`),
+          h('small', null, best.short ? `ยังขาดอีก ${baht(best.short)} บาท ต้องลดรายจ่ายอื่นด้วย` : 'พอส่วนที่ขาด และเสียดอกเบี้ยน้อยที่สุด'),
+          ...best.picked.map((t) => h('div', { className: 'row' }, h('span', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} เต็ม ${baht(t.amount)}`)), h('b', null, `${baht(t.monthly)}/เดือน`))),
+          ...options.map((o) => h('div', { className: 'row term' }, h('span', null, `${o.months} เดือน${o === best ? ' (แนะนำ)' : ''}`,
+            h('small', null, `ดอกเบี้ยรวม ${baht(o.interest)}${o.short ? ` · ยังขาด ${baht(o.short)}` : ' · พอ'}`)), h('b', null, `${baht(o.monthly)}/เดือน`))),
+        ] : [h('small', null, 'ไม่มีรายการบัตรที่ยังเปลี่ยนเป็นผ่อนได้ ต้องลดรายจ่าย')]));
     }
     const value = toAmount(price.value);
     if (!value) { buy.textContent = ''; return; }
-    const j = Store.judge(found, value, n, percent);
+    const j = Store.judgeTerms(found, value, percent);
     buy.className = j.choice === 'no' ? 'bad' : 'good';
     buy.textContent = {
-      full: `จ่ายเต็มได้${j.interest ? ` ประหยัดดอกเบี้ย ${baht(j.interest)} บาท` : ''}`,
-      split: `จ่ายเต็มไม่ไหว ผ่อนได้ เดือนละ ${baht(j.monthly)} บาท ดอกเบี้ยรวม ${baht(j.interest)} บาท`,
+      full: `จ่ายเต็มได้${j.interest ? ' ไม่ต้องผ่อน ไม่เสียดอกเบี้ย' : ''}`,
+      split: `จ่ายเต็มไม่ไหว แนะนำผ่อน ${j.months} เดือน เดือนละ ${baht(j.monthly)} บาท ดอกเบี้ยรวม ${baht(j.interest)} บาท`,
       no: 'ยังไม่ควรซื้อ',
     }[j.choice];
   };
-  for (const el of [price, months, rate]) el.oninput = sync;
+  for (const el of [price, rate]) el.oninput = sync;
   sync();
   return card('ตัวช่วยเรื่องผ่อน',
     h('div', { className: 'row' }, 'เงินรอบหน้าที่ยังว่าง', h('b', { className: found.free < 0 ? 'bad' : '' }, baht(found.free))),
     h('small', null, `คิดจากรายรับรอบนี้ ${baht(found.income)} หักบัตรที่รูดแล้ว ${baht(found.booked)} รายการประจำ ${baht(found.fixed)} และค่าใช้จ่ายสด ${baht(found.living)} (${found.source === 'records' ? 'จากที่จดจริง' : 'ประมาณจากงบ'})`),
-    field('จำนวนเดือนที่จะผ่อน', months), field('ดอกเบี้ยต่อเดือน (%)', rate), which,
+    field('ดอกเบี้ยผ่อนต่อเดือน (%)', rate), which,
     h('h2', null, 'กำลังจะซื้อของใหม่'), field('ราคา', price), buy);
 }
 

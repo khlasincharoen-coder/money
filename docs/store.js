@@ -491,6 +491,24 @@
     return { picked, relief, interest, short: Math.max(0, round(shortfall - relief)) };
   }
 
+  const TERMS = [3, 6, 10];
+
+  // เทียบผ่อน 3/6/10 เดือน แล้วแนะนำแบบที่พอส่วนที่ขาดและเสียดอกเบี้ยรวมน้อยสุด ถ้าไม่มีแบบไหนพอ เอาแบบที่ขาดน้อยสุด
+  function compareTerms(items, shortfall, rate) {
+    const options = TERMS.map((months) => {
+      const x = pickInstallments(items, shortfall, months, rate);
+      return { months, ...x, monthly: round(x.picked.reduce((t, p) => t + p.monthly, 0)) };
+    }).filter((o) => o.picked.length);
+    const best = [...options].sort((a, b) => a.short - b.short || a.interest - b.interest || a.months - b.months)[0] || null;
+    return { options, best };
+  }
+
+  // ของชิ้นใหม่: แนะนำจำนวนเดือนที่สั้นที่สุดที่ผ่อนไหว
+  function judgeTerms(found, price, rate) {
+    const all = TERMS.map((months) => ({ months, ...judge(found, price, months, rate) }));
+    return all.find((j) => j.choice === 'full') || all.find((j) => j.choice === 'split') || all[0];
+  }
+
   // ของชิ้นใหม่: จ่ายเต็ม ผ่อน หรือยังไม่ควรซื้อ
   function judge(found, price, months, rate) {
     const plan = installment(price, months, rate);
@@ -615,7 +633,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { compareTerms, judgeTerms, newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);
