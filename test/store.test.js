@@ -407,6 +407,10 @@ test('there is one daily number: the lower of the budget and the money actually 
   s.tx.push(tx('2030-01-01', 30));
   const a = Store.allowance(s, '2030-01-01');
   assert.deepStrictEqual([a.quota, a.todayLeft, a.tomorrow], [50, 20, 52]);
+  assert.strictEqual(Store.allowance(s, '2030-01-01').cardShort, 0);
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  s.tx.push(tx('2030-01-01', 600, { wallet: 'card' }));
+  assert.strictEqual(Store.allowance(s, '2030-01-01').cardShort, 130);
   cash.opening = 5000;
   assert.deepStrictEqual([Store.allowance(s, '2030-01-01').quota, Store.allowance(s, '2030-01-01').byMoney], [100, false]);
 });

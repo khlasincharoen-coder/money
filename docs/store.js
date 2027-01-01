@@ -119,7 +119,7 @@
     const s = summary(state, today);
     if (s.quota === null) return s;
     const v = survival(state, today);
-    if (!v.ready) return { ...s, byMoney: false, real: null };
+    if (!v.ready) return { ...s, byMoney: false, real: null, cardShort: 0 };
     const spendable = (id) => state.wallets.some((w) => w.id === id && !w.card && w.kind !== 'save');
     // เงินสดที่จ่ายไปวันนี้ถูกหักจากเงินจริงแล้ว บวกกลับเพื่อให้ตัวเลขของวันนี้นิ่งทั้งวัน
     const cashToday = sum(state.tx.filter((t) => t.type === 'out' && t.date === today && !t.recurring && !t.planned && spendable(t.wallet)));
@@ -127,7 +127,9 @@
     const byMoney = byCash < s.quota;
     const quota = byMoney ? byCash : s.quota;
     const tomorrow = s.tomorrow === null ? null : Math.min(s.tomorrow, Math.max(0, Math.floor(v.real / (s.daysLeft - 1))));
-    return { ...s, quota, tomorrow, todayLeft: Math.floor(quota - s.dailyToday), byMoney, real: v.real };
+    // ยอดรูดอื่นที่รอเงินเดือนรอบหน้า เกินเงินจริงที่เหลืออยู่เท่าไร
+    const cardShort = Math.max(0, round(v.booked - v.real));
+    return { ...s, quota, tomorrow, todayLeft: Math.floor(quota - s.dailyToday), byMoney, real: v.real, cardShort };
   }
 
   // รายจ่ายที่จะถึงในช่วงที่ดู: รายการเกิดซ้ำที่ยังไม่ถึงวัน และรายจ่ายที่จดวันล่วงหน้าไว้

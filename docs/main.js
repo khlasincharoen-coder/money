@@ -326,6 +326,7 @@ function todayHead(s) {
     h('div', null, `ตัวเลขของวันนี้ ${baht(s.quota)} บาท ใช้ไป ${baht(s.dailyToday)} บาท`),
     next,
     s.byMoney ? h('small', { className: 'bad' }, s.real < 0 ? 'เงินที่มีไม่พอรายการที่ต้องจ่าย ควรงดใช้เงิน' : 'คิดจากเงินที่มีจริง เพราะน้อยกว่างบ') : null,
+    s.cardShort ? h('div', { className: 'bad' }, `บัตรเกินเงินที่มี ${baht(s.cardShort)} บาท งดรูดเพิ่ม เงินเดือนเข้าแล้วจ่ายเต็ม`) : null,
   ];
 }
 
