@@ -131,8 +131,8 @@ const SURVIVAL_TEXT = {
   debt: 'เงินที่มีไม่พอจ่ายบิลบัตรเต็มยอด หยุดรูดบัตรก่อน',
   short: 'จ่ายบิลบัตรแล้ว เงินจะไม่พอรายการประจำก่อนวันเงินเดือนเข้า ควรงดรายจ่ายที่เลื่อนได้',
   next: 'ยอดรูดที่จองเงินเดือนรอบหน้าไว้ สูงกว่ารายรับที่จดรอบนี้ หยุดรูดบัตรก่อน',
-  budget: 'เงินจริงมีน้อยกว่างบที่เหลือ ให้ยึดตัวเลขในแผงนี้แทนงบ',
-  ok: 'จ่ายบิลรอบนี้ได้เต็มยอด ถ้าใช้ไม่เกินตัวเลขนี้',
+  budget: 'เงินจริงมีน้อยกว่างบที่เหลือ',
+  ok: 'จ่ายบิลรอบนี้ได้เต็มยอด',
 };
 
 function survivalCard() {
@@ -145,7 +145,8 @@ function survivalCard() {
     line(v.due ? `หักบิลบัตร (จ่ายภายใน ${thai(v.due)})` : 'หักบิลบัตรที่ต้องจ่ายก่อนวันเงินเดือนเข้า', v.bill),
     line('หักรายการประจำที่จะถึง', v.upcoming),
     v.cardFixed ? line('หักรายการประจำบนบัตรของรอบนี้', v.cardFixed) : null, line('เงินจริงที่เหลือ', v.real),
-    v.real > 0 ? h('p', null, `ใช้ได้เฉลี่ยวันละ ${baht(v.perDay)} บาท อีก ${v.daysLeft} วัน`) : null,
+    // มีงบแล้ว ตัวเลขต่อวันแสดงที่หน้าหลักที่เดียว
+    v.real > 0 && !Store.summary(state, today()).budget ? h('p', null, `ใช้ได้เฉลี่ยวันละ ${baht(v.perDay)} บาท อีก ${v.daysLeft} วัน`) : null,
     h('div', { className: v.level === 'ok' ? 'good' : 'bad' }, SURVIVAL_TEXT[v.level]),
     v.booked ? line('รูดอื่น ๆ แล้ว จองเงินเดือนรอบหน้า', v.booked) : null,
     v.booked && v.income ? h('small', null, `ถ้ารายรับรอบหน้าเท่ารอบนี้ จะเหลือ ${baht(Store.round(v.income - v.booked))} บาท`) : null);
@@ -324,6 +325,7 @@ function todayHead(s) {
     bigMoney(over > 0 ? over : s.todayLeft, over > 0 || s.todayLeft < 0 ? 'bad' : 'good'),
     h('div', null, `ตัวเลขของวันนี้ ${baht(s.quota)} บาท ใช้ไป ${baht(s.dailyToday)} บาท`),
     next,
+    s.byMoney ? h('small', { className: 'bad' }, s.real < 0 ? 'เงินที่มีไม่พอรายการที่ต้องจ่าย ควรงดใช้เงิน' : 'คิดจากเงินที่มีจริง เพราะน้อยกว่างบ') : null,
   ];
 }
 
@@ -339,8 +341,7 @@ function home() {
   }, `${q.name} ${baht(q.amount)}`));
   const head = s.todayLeft === null
     ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), budgetEditor(0)]
-    : [...todayHead(s),
-      h('small', null, `งบรอบนี้เหลือ ${baht(s.left)} บาท` + (s.reserved ? ` (กันรายการที่จะถึงกำหนด ${baht(s.reserved)} แล้ว)` : '')),
+    : [...todayHead(Store.allowance(state, today())),
       budgetEditor(s.budget)];
   const note = { none: 'ยังไม่ได้ใส่วันเงินเดือนเข้า จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินเดือนเข้าครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินเดือนเข้าแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
@@ -498,7 +499,7 @@ function overview() {
       withBudget ? h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, bahtU(s.budget))) : null,
       budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
       h('div', { className: 'row' }, periodMode === 'month' ? 'คาดว่าสิ้นเดือนใช้รวม' : 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: budget && s.forecast > s.budget ? 'bad' : '' }, bahtU(s.forecast))),
-      budget ? h('div', { className: 'row' }, 'ตัวเลขใช้ได้ของวันนี้', h('b', { className: s.quota < 0 ? 'bad' : '' }, bahtU(s.quota))) : null,
+      budget ? h('div', { className: 'row' }, 'ตัวเลขใช้ได้ของวันนี้', h('b', { className: s.quota < 0 ? 'bad' : '' }, bahtU(Store.allowance(state, today()).quota))) : null,
       withBudget && s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
       withBudget ? null : h('small', null, 'งบตั้งไว้ต่อรอบเงินเดือน สลับเป็น "ตามรอบเงินเดือน" เพื่อเทียบกับงบ'),
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),

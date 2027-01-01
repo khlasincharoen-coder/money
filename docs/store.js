@@ -114,6 +114,22 @@
     return { ...c, quota, tomorrow, dailyToday, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
   }
 
+  // ตัวเลขต่อวันมีค่าเดียว: ใช้ค่าที่ต่ำกว่าระหว่างคิดจากงบ กับคิดจากเงินที่มีจริง
+  function allowance(state, today) {
+    const s = summary(state, today);
+    if (s.quota === null) return s;
+    const v = survival(state, today);
+    if (!v.ready) return { ...s, byMoney: false, real: null };
+    const spendable = (id) => state.wallets.some((w) => w.id === id && !w.card && w.kind !== 'save');
+    // เงินสดที่จ่ายไปวันนี้ถูกหักจากเงินจริงแล้ว บวกกลับเพื่อให้ตัวเลขของวันนี้นิ่งทั้งวัน
+    const cashToday = sum(state.tx.filter((t) => t.type === 'out' && t.date === today && !t.recurring && !t.planned && spendable(t.wallet)));
+    const byCash = Math.max(0, Math.floor((v.real + cashToday) / s.daysLeft));
+    const byMoney = byCash < s.quota;
+    const quota = byMoney ? byCash : s.quota;
+    const tomorrow = s.tomorrow === null ? null : Math.min(s.tomorrow, Math.max(0, Math.floor(v.real / (s.daysLeft - 1))));
+    return { ...s, quota, tomorrow, todayLeft: Math.floor(quota - s.dailyToday), byMoney, real: v.real };
+  }
+
   // รายจ่ายที่จะถึงในช่วงที่ดู: รายการเกิดซ้ำที่ยังไม่ถึงวัน และรายจ่ายที่จดวันล่วงหน้าไว้
   // เงินออมรายเดือนแสดงด้วย แต่ไม่รวมในยอดรายจ่าย
   function upcomingList(state, today, range) {
@@ -581,7 +597,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

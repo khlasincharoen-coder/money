@@ -395,3 +395,18 @@ test('the suggested budget knows how much money this cycle really has', () => {
   s.tx.push(tx('2030-01-03', 300, { type: 'move', wallet: 'bank', to: 'card' }));
   assert.strictEqual(Store.suggestBudgets(s, '2030-01-15').usable, 700);
 });
+
+test('there is one daily number: the lower of the budget and the money actually held', () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-01', '2030-01-11'];
+  s.totalBudget = 1000;
+  const cash = s.wallets.find((w) => w.id === 'cash');
+  cash.opening = 500;
+  assert.deepStrictEqual([Store.allowance(s, '2030-01-01').quota, Store.allowance(s, '2030-01-01').byMoney], [50, true]);
+  // จ่ายเงินสดวันนี้ ตัวเลขของวันนี้ไม่เปลี่ยน
+  s.tx.push(tx('2030-01-01', 30));
+  const a = Store.allowance(s, '2030-01-01');
+  assert.deepStrictEqual([a.quota, a.todayLeft, a.tomorrow], [50, 20, 52]);
+  cash.opening = 5000;
+  assert.deepStrictEqual([Store.allowance(s, '2030-01-01').quota, Store.allowance(s, '2030-01-01').byMoney], [100, false]);
+});
