@@ -51,8 +51,8 @@ function toast(text, { undo, bad } = {}) {
   if (!el) { el = h('div', { id: 'toast', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
   clearTimeout(toastTimer);
   el.className = bad ? 'bad' : '';
-  el.replaceChildren(h('span', null, text),
-    undo ? h('button', { type: 'button', onclick: () => { hideToast(); undo(); } }, 'เลิกทำ') : null);
+  el.replaceChildren(...[h('span', null, text),
+    undo && h('button', { type: 'button', onclick: () => { hideToast(); undo(); } }, 'เลิกทำ')].filter(Boolean));
   el.hidden = false;
   toastTimer = setTimeout(hideToast, bad ? 6000 : 4000);
 }
