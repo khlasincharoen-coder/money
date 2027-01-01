@@ -433,12 +433,23 @@ function overview() {
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const cells = Array.from({ length: first }, () => h('span'));
+  // รายการประจำที่จะครบกำหนดในเดือนนี้ แสดงเป็นป้ายสีแยกจากยอดที่ใช้ไปแล้ว
+  const due = Store.dueOn(state, now, `${month}-01`, `${month}-${String(count).padStart(2, '0')}`);
   for (let i = 1; i <= count; i++) {
     const date = `${month}-${String(i).padStart(2, '0')}`;
     const total = state.tx.filter((t) => t.date === date && t.type === 'out').reduce((a, t) => a + t.amount, 0);
+    const dueHere = due.filter((x) => x.date === date);
+    const dueOut = dueHere.filter((x) => !x.save).reduce((a, x) => a + x.amount, 0);
+    const label = total ? h('small', null, baht(Math.round(total)))
+      : dueOut ? h('small', { className: 'due' }, baht(Math.round(dueOut)))
+        : dueHere.length ? h('small', { className: 'due' }, 'ออม') : null;
+    const payday = state.paydays.includes(date) ? h('small', { className: 'pay' }, 'เงินเข้า') : null;
     cells.push(h('button', { className: 'soft' + (date === day ? ' on' : ''), onclick: () => { day = date; render(); } },
-      String(i), h('small', null, total ? baht(Math.round(total)) : state.paydays.includes(date) ? 'เงินเข้า' : ' ')));
+      String(i), label, payday, !label && !payday ? h('small', null, ' ') : null));
   }
+  const dueDay = due.filter((x) => x.date === day).map((x) => h('div', { className: 'row' },
+    h('div', null, x.name, h('small', null, `${thai(x.date)} · ครบกำหนด${x.save ? ' · โอนเข้าเงินออม ไม่นับในงบ' : ''}`)),
+    h('span', { className: 'due' }, bahtU(x.amount))));
   const move = (n) => () => { month = Store.addMonth(month + '-01', n).slice(0, 7); day = month + '-01'; render(); };
   const budget = withBudget && s.budget;
   return [
@@ -462,7 +473,10 @@ function overview() {
         h('b', null, new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })),
         h('button', { className: 'soft', 'aria-label': 'เดือนถัดไป', onclick: move(1) }, '›')),
       h('div', { className: 'cal' }, ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((d) => h('small', null, d)), cells),
-      h('h2', null, thai(day)), txList(state.tx.filter((t) => t.date === day), 'ไม่มีรายการ')),
+      h('h2', null, thai(day)),
+      state.paydays.includes(day) ? h('small', { className: 'pay' }, 'วันเงินเดือนเข้า') : null,
+      txList(state.tx.filter((t) => t.date === day), dueDay.length ? '' : 'ไม่มีรายการ'),
+      dueDay.length ? [h('small', null, 'รายการประจำที่จะครบกำหนด'), ...dueDay] : null),
   ];
 }
 

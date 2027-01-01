@@ -131,6 +131,18 @@
     return { ...p, items, paid, coming, total: round(paid + coming), saving: sum(items.filter((x) => x.save)) };
   }
 
+  // รายการประจำที่จะครบกำหนดหลังวันนี้ ในช่วงวันที่ที่ขอ ใช้แสดงบนปฏิทิน
+  // วันที่ผ่านมาแล้วไม่นับ เพราะแอปลงเป็นรายการจริงไปแล้ว
+  function dueOn(state, today, start, end) {
+    const out = [];
+    for (const r of state.recurring) {
+      const save = isSaving(state, r);
+      if (r.type !== 'out' && !save) continue;
+      for (const d of dueDates(r, end)) if (d > today && d >= start) out.push({ date: d, name: r.name, amount: r.amount, save });
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
   // เงินเดิมจ่ายบิลบัตรก่อน ขาดเท่าไรหักจากรายรับ เหลือเท่าไรรวมเข้างบได้ถ้าเลือก
   function proposeBudget(income, bill, cash, carry) {
     const shortfall = Math.max(0, round(bill - cash));
@@ -537,7 +549,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, period, upcomingList, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, period, upcomingList, dueOn, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

@@ -319,3 +319,17 @@ test('data already changed by the 1 Jan 2027 version is offered a savings balanc
   s.savingsReviewed = true;
   assert.strictEqual(Store.savingReview(s), null);
 });
+
+test('calendar shows recurring due dates after today, savings marked, past dates left out', () => {
+  const s = Store.newState();
+  s.recurring.push({ id: 'n', name: 'ค่าเน็ตทดสอบ', type: 'out', cat: 'home', wallet: 'bank', amount: 700, next: '2030-01-10', day: 10 });
+  s.recurring.push({ id: 's', name: 'ออมทดสอบ', type: 'move', cat: 'save', to: 'save', wallet: 'bank', amount: 1000, next: '2030-01-15', day: 15 });
+  s.recurring.push({ id: 'i', name: 'รายรับประจำ', type: 'in', cat: 'other', wallet: 'bank', amount: 50, next: '2030-01-12', day: 12 });
+  const jan = Store.dueOn(s, '2030-01-01', '2030-01-01', '2030-01-31');
+  assert.deepStrictEqual(jan, [
+    { date: '2030-01-10', name: 'ค่าเน็ตทดสอบ', amount: 700, save: false },
+    { date: '2030-01-15', name: 'ออมทดสอบ', amount: 1000, save: true },
+  ]);
+  assert.strictEqual(Store.dueOn(s, '2030-01-12', '2030-01-01', '2030-01-31').length, 1); // วันที่ 10 ผ่านไปแล้ว
+  assert.deepStrictEqual(Store.dueOn(s, '2030-01-01', '2030-02-01', '2030-02-28').map((x) => x.date), ['2030-02-10', '2030-02-15']);
+});
