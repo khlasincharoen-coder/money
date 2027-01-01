@@ -54,7 +54,7 @@ function toast(text, { undo, bad } = {}) {
   el.replaceChildren(...[h('span', null, text),
     undo && h('button', { type: 'button', onclick: () => { hideToast(); undo(); } }, 'เลิกทำ')].filter(Boolean));
   el.hidden = false;
-  toastTimer = setTimeout(hideToast, bad ? 6000 : 4000);
+  toastTimer = setTimeout(hideToast, undo || bad ? 8000 : 4000);
 }
 
 // แสดงข้อความผิดพลาดใต้ช่องที่ต้องแก้ พร้อมขอบแดง แล้วพาไปที่ช่องนั้น
@@ -184,7 +184,7 @@ function cardSettings(w) {
     room.principal || room.interest ? [line('ใช้ไปกับรายการผ่อน', room.principal), line('ดอกเบี้ยผ่อนที่ยังต้องจ่าย', room.interest), line('รายการอื่นที่ยังไม่จ่าย', room.other)] : null,
     field('วงเงินบัตรทั้งหมด (พิมพ์แล้วแตะที่ว่าง)', h('input', {
       inputmode: 'decimal', value: room.limit ? String(room.limit) : '',
-      onchange: (e) => { w.card.limit = toAmount(e.target.value) || 0; save(); render(); },
+      onchange: (e) => { w.card.limit = toAmount(e.target.value) || 0; save(); rerender(); },
     })),
     h('p', null, `ใบแจ้งหนี้ตัดรอบ ${thai(status.closed)} จ่ายภายใน ${thai(status.due)} ยังค้าง ${baht(status.remaining)} รูดหลังตัดรอบ ${baht(status.unbilled)}`),
     h('small', { className: status.confirmed ? 'good' : 'bad' }, status.confirmed ? 'ยืนยันยอดใบแจ้งหนี้แล้ว' : 'ยังไม่ได้ยืนยัน ตอนนี้ใช้ยอดที่แอปคิดจากรายการที่จด'),
@@ -733,17 +733,17 @@ function wallets() {
         value: String(Store.balance(state, w)),
         onchange: (e) => {
           const actual = Number(e.target.value.replace(/,/g, ''));
-          if (!e.target.value.trim() || !Number.isFinite(actual)) return render();
+          if (!e.target.value.trim() || !Number.isFinite(actual)) return rerender();
           // ปรับยอดตั้งต้นให้ยอดคงเหลือเท่ากับยอดจริง รายการที่จดไว้แล้วจึงไม่ถูกหักซ้ำ
           w.opening = Store.round(actual - (Store.balance(state, w) - w.opening));
           save();
-          render();
+          rerender();
         },
       }))),
       cardSettings(w),
       h('details', null, h('summary', null, 'แก้ชื่อกระเป๋า'), field('ชื่อใหม่ (พิมพ์แล้วแตะที่ว่าง)', h('input', {
         value: w.name,
-        onchange: (e) => { if (e.target.value.trim()) { w.name = e.target.value.trim(); save(); } render(); },
+        onchange: (e) => { if (e.target.value.trim()) { w.name = e.target.value.trim(); save(); } rerender(); },
       }))),
       !['cash', 'bank'].includes(w.id) && w.kind !== 'save' && !state.tx.some((t) => t.wallet === w.id || t.to === w.id) && h('button', {
         className: 'danger', onclick: () => { state.wallets = state.wallets.filter((x) => x !== w); save(); render(); },
@@ -884,7 +884,7 @@ function settings() {
     card('งบต่อรอบ',
       field('งบใช้จ่ายทั้งหมดต่อรอบ (รวมเงินสด โอน บัตรเครดิต และงวดผ่อน)', h('input', {
         inputmode: 'decimal', value: Store.summary(state, today()).budget ? String(Store.summary(state, today()).budget) : '',
-        onchange: (e) => { editBudget(toAmount(e.target.value) || 0); render(); },
+        onchange: (e) => { editBudget(toAmount(e.target.value) || 0); rerender(); },
       }))),
     card('หมวด',
       h('small', null, state.cats.map((c) => c.name).join(', ')),
@@ -918,7 +918,35 @@ function settings() {
 
 const TABS = [['home', 'หน้าหลัก', home], ['overview', 'ภาพรวม', overview], ['add', 'จด', add], ['wallets', 'กระเป๋า', wallets], ['settings', 'ตั้งค่า', settings]];
 
+// วาดหน้าใหม่หลังแก้ตัวเลขในช่อง โดยไม่ทำให้ช่องหรือปุ่มที่ผู้ใช้แตะต่อหายไป
+// ถ้าผู้ใช้แตะช่องกรอกถัดไป รอวาดตอนออกจากช่องกรอก แป้นพิมพ์จึงไม่หุบ
+// ถ้าแตะปุ่ม รอให้ปุ่มทำงานก่อนแล้วจึงวาด
+const FIELD = '#view input, #view select, #view textarea';
+let pendingRender = false;
+function rerender() {
+  pendingRender = true;
+  setTimeout(() => {
+    if (!pendingRender) return;
+    const a = document.activeElement;
+    if (a?.matches(FIELD)) return;
+    if (a?.matches('#view button, #view summary, #tabs button')) {
+      let done = false;
+      const finish = () => { if (done) return; done = true; document.removeEventListener('click', after, true); if (pendingRender) render(); };
+      const after = () => setTimeout(finish, 0);
+      document.addEventListener('click', after, true);
+      setTimeout(finish, 800);
+      return;
+    }
+    render();
+  }, 0);
+}
+document.addEventListener('focusout', () => {
+  if (!pendingRender) return;
+  setTimeout(() => { if (pendingRender && !document.activeElement?.matches(FIELD)) rerender(); }, 0);
+});
+
 function render() {
+  pendingRender = false;
   const view = document.getElementById('view');
   view.replaceChildren(h('h1', null, TABS.find((t) => t[0] === tab)[1]));
   if (loadError) view.append(card(null, h('div', { className: 'bad' }, 'อ่านข้อมูลเดิมไม่ได้: ' + loadError)));
