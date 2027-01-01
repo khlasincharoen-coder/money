@@ -414,3 +414,23 @@ test('there is one daily number: the lower of the budget and the money actually 
   cash.opening = 5000;
   assert.deepStrictEqual([Store.allowance(s, '2030-01-01').quota, Store.allowance(s, '2030-01-01').byMoney], [100, false]);
 });
+
+test('money parked in savings to pay the card does not lower the budget or the daily number', () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-01', '2030-02-01'];
+  s.totalBudget = 3000;
+  s.wallets.find((w) => w.id === 'bank').opening = 2000;
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  s.tx.push(tx('2030-01-02', 1500, { wallet: 'card' }));
+  const now = () => { const a = Store.allowance(s, '2030-01-20'); return [a.left, a.quota, a.tomorrow, a.cardShort]; };
+  const before = now();
+  const move = (amount, cat, from, to) => s.tx.push(tx('2030-01-20', amount, { type: 'move', cat, wallet: from, to }));
+  move(1500, 'hold', 'bank', 'save');
+  assert.deepStrictEqual([now(), Store.parked(s, '2030-01-20')], [before, 1500]);
+  // จ่ายบิลจากเงินที่พักไว้ ยอดพักลดเอง
+  move(1500, 'paycard', 'save', 'card');
+  assert.deepStrictEqual([Store.parked(s, '2030-01-20'), Store.survival(s, '2030-01-20').held, now()[0]], [0, 0, before[0]]);
+  // เงินออมจริงไม่ถูกนับ
+  move(1000, 'save', 'bank', 'save');
+  assert.strictEqual(Store.survival(s, '2030-01-20').held, 0);
+});

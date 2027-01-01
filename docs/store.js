@@ -196,7 +196,8 @@
     }
     const before = { tx: state.tx.filter((t) => t.date < s.start) };
     const cash = round(state.wallets.filter((w) => !w.card && w.kind !== 'save').reduce((n, w) => n + balance(before, w), 0));
-    return { start: s.start, income: s.income, bill: round(bill), cash, ...proposeBudget(s.income, round(bill), cash, false) };
+    const have = round(cash + Math.min(parked({ wallets: state.wallets, tx: before.tx }, today), bill));
+    return { start: s.start, income: s.income, bill: round(bill), cash: have, ...proposeBudget(s.income, round(bill), have, false) };
   }
 
   function budgetPlan(state, today) {
@@ -362,11 +363,23 @@
   }
 
   // แผงอยู่รอด: เงินที่มี ลบบิลบัตรที่ครบกำหนดก่อนเงินออก ลบรายจ่ายประจำ (ที่ไม่ได้ตัดบัตร) ก่อนเงินออก
+  // เงินที่พักไว้ในกระเป๋าเงินออมเพื่อรอจ่ายบัตร: เพิ่มเมื่อโอนแบบ "พักเงินจ่ายบัตร" ลดเมื่อมีเงินออกจากกระเป๋าเงินออม
+  function parked(state, until) {
+    const boxes = state.wallets.filter((w) => w.kind === 'save').map((w) => w.id);
+    let held = 0;
+    for (const t of state.tx.filter((x) => x.date <= until).sort((a, b) => a.date.localeCompare(b.date))) {
+      if (t.type === 'move' && t.cat === 'hold' && boxes.includes(t.to)) held += t.amount;
+      else if (t.type !== 'in' && boxes.includes(t.wallet)) held = Math.max(0, held - t.amount);
+    }
+    return round(held);
+  }
+
   function survival(state, today) {
     const s = summary(state, today);
     const isCard = (id) => state.wallets.some((w) => w.id === id && w.card);
     let money = 0;
     let bill = 0;
+    let cardBill = 0;
     let next = 0;
     let late = false;
     let due = null;
@@ -375,6 +388,7 @@
         const c = cardStatus(state, w, today);
         if (c.due <= s.end) {
           bill += c.remaining;
+          cardBill += c.remaining;
           next += c.unbilled;
           if (c.remaining > 0) {
             if (c.due < today) late = true;
@@ -408,15 +422,17 @@
     const booked = round(next - cardPosted);
     [money, bill, next, upcoming] = [money, bill, next, upcoming].map(round);
     const ready = state.wallets.some((w) => w.opening !== 0) || state.tx.some((t) => t.type === 'in');
-    const real = round(money - bill - upcoming - cardFixed);
+    // เงินที่พักไว้ยังเป็นเงินสำหรับจ่ายบัตร นับได้ไม่เกินยอดบัตรที่ยังต้องจ่าย การพักเงินจึงไม่ทำให้ตัวเลขลด
+    const held = round(Math.min(parked(state, today), cardBill + cardFixed + Math.max(0, booked)));
+    const real = round(money + held - bill - upcoming - cardFixed);
     const perDay = Math.floor(real / s.daysLeft);
     let level = 'ok';
     if (late) level = 'late';
-    else if (bill > money) level = 'debt';
+    else if (bill > money + held) level = 'debt';
     else if (real < 0) level = 'short';
     else if (s.income > 0 && next > s.income) level = 'next';
     else if (s.budget && real < s.left) level = 'budget';
-    return { ready, money, bill, due, next, booked, upcoming, cardFixed, real, perDay, daysLeft: s.daysLeft, income: s.income, level };
+    return { ready, money, held, bill, due, next, booked, upcoming, cardFixed, real, perDay, daysLeft: s.daysLeft, income: s.income, level };
   }
 
   // ตัวช่วยเรื่องผ่อน: เงินเดือนรอบหน้าเหลือว่างเท่าไร หลังหักบัตรที่รูดแล้ว รายการประจำ และค่าใช้จ่ายสด
@@ -599,7 +615,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

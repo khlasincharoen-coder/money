@@ -97,10 +97,10 @@ const select = (items, value, props) => {
   if (items.some((x) => x.id === value)) el.value = value;
   return el;
 };
-const MOVES = [{ id: 'move', name: 'โอนระหว่างกระเป๋า' }, { id: 'paycard', name: 'จ่ายบิลบัตรเครดิต' }, { id: 'save', name: 'เงินออม' }];
+const MOVES = [{ id: 'move', name: 'โอนระหว่างกระเป๋า' }, { id: 'paycard', name: 'จ่ายบิลบัตรเครดิต' }, { id: 'hold', name: 'พักเงินจ่ายบัตร (เข้าเงินออม)' }, { id: 'save', name: 'เงินออม' }];
 const isMove = (id) => MOVES.some((m) => m.id === id);
 // ปลายทางที่เลือกให้ก่อน ตามชนิดการโอน
-const moveTarget = (id) => (id === 'paycard' ? state.wallets.find((w) => w.card || w.kind === 'card') : id === 'save' ? state.wallets.find((w) => w.kind === 'save') : state.wallets.find((w) => w.id === 'cash'))?.id;
+const moveTarget = (id) => (id === 'paycard' ? state.wallets.find((w) => w.card || w.kind === 'card') : id === 'save' || id === 'hold' ? state.wallets.find((w) => w.kind === 'save') : state.wallets.find((w) => w.id === 'cash'))?.id;
 const catName = (id) => state.cats.find((c) => c.id === id)?.name || MOVES.find((m) => m.id === id)?.name || (id === 'income' ? 'รายรับ' : 'ไม่มีหมวด');
 const walletName = (id) => state.wallets.find((w) => w.id === id)?.name || '-';
 const toAmount = (v) => { const n = Store.round(Number(String(v).replace(/,/g, ''))); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -142,6 +142,7 @@ function survivalCard() {
   const line = (label, value) => h('div', { className: 'row' }, label, h('b', null, bahtU(value)));
   return card('อยู่รอดถึงวันเงินเดือนเข้า',
     line('เงินที่มี', v.money),
+    v.held ? line('บวกเงินพักจ่ายบัตร (อยู่ในเงินออม)', v.held) : null,
     line(v.due ? `หักบิลบัตร (จ่ายภายใน ${thai(v.due)})` : 'หักบิลบัตรที่ต้องจ่ายก่อนวันเงินเดือนเข้า', v.bill),
     line('หักรายการประจำที่จะถึง', v.upcoming),
     v.cardFixed ? line('หักรายการประจำบนบัตรของรอบนี้', v.cardFixed) : null, line('เงินจริงที่เหลือ', v.real),
@@ -629,6 +630,7 @@ function entryForm() {
     if (!date.value) { more.open = true; return showError(date, 'ใส่วันที่'); }
     const move = isMove(type.value);
     if (move && wallet.value === to.value) return showError(to, 'เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
+    if (type.value === 'hold' && !state.wallets.some((w) => w.id === to.value && w.kind === 'save')) return showError(to, 'เลือกกระเป๋าปลายทางเป็นเงินออม');
     if (type.value === 'paycard' && !state.wallets.some((w) => w.id === to.value && (w.card || w.kind === 'card'))) return showError(to, 'เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
     const t = { type: move ? 'move' : type.value, to: move ? to.value : null, amount: value, cat: move ? type.value : type.value === 'in' ? 'income' : cat.value, note: note.value.trim(), wallet: wallet.value, date: date.value };
     if (t.type === 'in') { t.source = source.value; t.note ||= source.value; }
@@ -751,6 +753,7 @@ function slipCard(draft) {
           if (!draft.date) return showError(dateInput, 'ใส่วันที่');
           const note = draft.note.trim();
           const move = isMove(draft.type);
+          if (draft.type === 'hold' && !state.wallets.some((w) => w.id === draft.to && w.kind === 'save')) return showError(target, 'เลือกกระเป๋าปลายทางเป็นเงินออม');
           if (draft.type === 'paycard' && !state.wallets.some((w) => w.id === draft.to && (w.card || w.kind === 'card'))) return showError(target, 'เลือกกระเป๋าปลายทางเป็นบัตรเครดิต');
           if (!move && !draft.cat) return showError(catSelect, 'เลือกว่าใช้กับอะไรก่อนบันทึก');
           if (move && draft.wallet === draft.to) return showError(target, 'เลือกกระเป๋าต้นทางกับปลายทางให้ต่างกัน');
@@ -805,6 +808,7 @@ function wallets() {
           rerender();
         },
       }))),
+      w.kind === 'save' && Store.parked(state, today()) ? h('small', null, `ในนี้เป็นเงินพักจ่ายบัตร ${baht(Store.parked(state, today()))} บาท`) : null,
       cardSettings(w),
       h('details', null, h('summary', null, 'แก้ชื่อกระเป๋า'), field('ชื่อใหม่ (พิมพ์แล้วแตะที่ว่าง)', h('input', {
         value: w.name,
