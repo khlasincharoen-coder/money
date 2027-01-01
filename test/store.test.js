@@ -245,3 +245,57 @@ test('donation category and savings wallet are added, and savings is not spendab
   s.tx.push(tx('2030-01-02', 400, { type: 'move', wallet: 'bank', to: 'save', cat: 'save' }));
   assert.strictEqual(Store.survival(s, '2030-01-03').money, 600);
 });
+
+test('upcoming list shows what is still to come in the chosen period and keeps savings out of the total', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.tx.push(tx('2030-01-25', 3000));
+  s.recurring.push({ id: 'n', name: 'ค่าเน็ต', type: 'out', cat: 'home', wallet: 'bank', amount: 500, next: '2030-02-05', day: 5 });
+  s.recurring.push({ id: 'i', name: 'ประกัน', type: 'out', cat: 'other', wallet: 'bank', amount: 1000, next: '2030-01-28', day: 28 });
+  s.recurring.push({ id: 's', name: 'เงินออม', type: 'move', cat: 'save', to: 'save', wallet: 'bank', amount: 100, next: '2030-02-01', day: 1 });
+  const cycleView = Store.upcomingList(s, '2030-01-26', Store.period(s, '2030-01-26', 'cycle'));
+  assert.deepStrictEqual(cycleView.items.map((x) => x.name), ['ประกัน', 'เงินออม', 'ค่าเน็ต']);
+  assert.strictEqual(cycleView.paid, 3000);
+  assert.strictEqual(cycleView.coming, 1500);
+  assert.strictEqual(cycleView.total, 4500);
+  assert.strictEqual(cycleView.saving, 100);
+  // เดือนปฏิทิน มกราคม: เหลือเฉพาะประกันวันที่ 28
+  const monthView = Store.upcomingList(s, '2030-01-26', Store.period(s, '2030-01-26', 'month'));
+  assert.deepStrictEqual([monthView.start, monthView.end], ['2030-01-01', '2030-01-31']);
+  assert.deepStrictEqual(monthView.items.map((x) => x.name), ['ประกัน']);
+  assert.strictEqual(monthView.total, 4000);
+});
+
+test('monthly savings is a transfer: not spending, still set aside before payday, posted with its target wallet', () => {
+  const s = Store.newState();
+  s.paydays = days;
+  s.wallets.find((w) => w.id === 'bank').opening = 5000;
+  s.totalBudget = 4000;
+  s.budgetCycle = '2030-01-24';
+  s.recurring.push({ id: 's', name: 'ออมรายเดือน', type: 'move', cat: 'save', to: 'save', wallet: 'bank', amount: 100, next: '2030-01-30', day: 30 });
+  assert.strictEqual(Store.summary(s, '2030-01-25').left, 4000);
+  assert.strictEqual(Store.survival(s, '2030-01-25').upcoming, 100);
+  Store.postRecurring(s, '2030-01-30');
+  const posted = s.tx.find((t) => t.recurring);
+  assert.strictEqual(posted.type, 'move');
+  assert.strictEqual(posted.to, 'save');
+  assert.strictEqual(Store.balance(s, s.wallets.find((w) => w.id === 'save')), 100);
+  assert.strictEqual(Store.summary(s, '2030-01-30').spent, 0);
+});
+
+test('an old recurring savings expense becomes a transfer once, with its posted entries', () => {
+  const old = Store.newState();
+  old.recurring.push({ id: 's', name: 'เงินออม', type: 'out', cat: 'other', wallet: 'bank', amount: 100, next: '2030-02-01', day: 1 });
+  old.recurring.push({ id: 'n', name: 'ค่าเน็ต', type: 'out', cat: 'home', wallet: 'bank', amount: 500, next: '2030-02-05', day: 5 });
+  old.tx.push(tx('2030-01-01', 100, { note: 'เงินออม', wallet: 'bank', recurring: true }));
+  old.tx.push(tx('2030-01-02', 100, { note: 'เงินออม', wallet: 'bank' }));
+  delete old.savingsMoved;
+  const data = Store.restore(JSON.stringify(old));
+  assert.deepStrictEqual(data.recurring.map((r) => r.type), ['move', 'out']);
+  assert.strictEqual(data.recurring[0].to, 'save');
+  assert.strictEqual(data.tx[0].type, 'move');
+  assert.strictEqual(data.tx[1].type, 'out'); // จดเองไม่ได้มาจากรายการเกิดซ้ำ ไม่แตะ
+  // ผู้ใช้ตั้งรายจ่ายชื่อมีคำว่าออมเองภายหลัง ไม่เปลี่ยนซ้ำ
+  data.recurring.push({ id: 'x', name: 'ค่าออมสิน', type: 'out', cat: 'other', wallet: 'bank', amount: 50, next: '2030-02-03', day: 3 });
+  assert.strictEqual(Store.restore(JSON.stringify(data)).recurring[2].type, 'out');
+});

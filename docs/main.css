@@ -17,6 +17,9 @@ input.invalid, select.invalid, textarea.invalid { border: 2px solid #c0233f; }
 label { display: block; margin: 10px 0; font-size: .95rem; color: #5c5563; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 8px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.period { margin: 0 0 12px; }
+.period button { flex: 1; }
+.period button.on { background: var(--pink); color: #fff; font-weight: 700; }
 .row b, .row button { font-weight: 700; font-size: 1.05rem; }
 .signed { display: flex; gap: 8px; }
 /* ตัวเลขเงินก้อนใหญ่ ปรับตามความกว้างจอ ไม่ล้นจอมือถือ */

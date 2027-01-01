@@ -48,6 +48,16 @@
     return { start, end: addDays(addMonth(start, 1), -1), guessed: 'end' };
   }
 
+  // ช่วงที่ดูสรุป: ตามรอบเงินเดือน หรือตามเดือนปฏิทิน (วันที่ 1 ถึงสิ้นเดือน)
+  function period(state, today, mode) {
+    if (mode !== 'month') return cycle(state.paydays, today);
+    const start = today.slice(0, 8) + '01';
+    return { start, end: addDays(addMonth(start, 1), -1), guessed: null, mode: 'month' };
+  }
+
+  // รายการเกิดซ้ำที่โอนเข้ากระเป๋าเงินออม ไม่นับเป็นรายจ่ายและไม่หักงบ แต่กันเงินที่ใช้ได้ไว้
+  const isSaving = (state, r) => r.type === 'move' && state.wallets.some((w) => w.id === r.to && w.kind === 'save');
+
   // งบก้อนเดียวรวมทุกช่องทางจ่าย ข้อมูลเก่าที่ตั้งงบรายหมวดไว้ใช้ผลรวมจนกว่าจะตั้งงบรวม
   const totalBudget = (state) => state.totalBudget ?? round(state.cats.reduce((t, x) => t + x.budget, 0));
 
@@ -66,8 +76,8 @@
     return { principal, interest, amount: round(principal + interest), last: round(price - principal * (months - 1)) };
   }
 
-  function summary(state, today) {
-    const c = cycle(state.paydays, today);
+  function summary(state, today, range) {
+    const c = range || cycle(state.paydays, today);
     const out = state.tx.filter((t) => t.type === 'out' && t.date >= c.start && t.date <= c.end);
     const spent = sum(out.filter((t) => t.date <= today));
     const spentToday = sum(out.filter((t) => t.date === today));
@@ -100,6 +110,25 @@
     const overIncome = income > 0 && budget > usable ? round(budget - usable) : 0;
     const perDay = budget ? Math.floor(left / daysLeft) : null;
     return { ...c, perDay, upcoming, income, overIncome, budget, spent, spentToday, reserved, left, todayLeft, daysLeft, forecast, cats };
+  }
+
+  // รายจ่ายที่จะถึงในช่วงที่ดู: รายการเกิดซ้ำที่ยังไม่ถึงวัน และรายจ่ายที่จดวันล่วงหน้าไว้
+  // เงินออมรายเดือนแสดงด้วย แต่ไม่รวมในยอดรายจ่าย
+  function upcomingList(state, today, range) {
+    const p = range || cycle(state.paydays, today);
+    const items = [];
+    for (const r of state.recurring) {
+      const save = isSaving(state, r);
+      if (r.type !== 'out' && !save) continue;
+      for (const d of dueDates(r, p.end)) if (d > today && d >= p.start) items.push({ date: d, name: r.name, amount: r.amount, save });
+    }
+    for (const t of state.tx) {
+      if (t.type === 'out' && t.date > today && t.date >= p.start && t.date <= p.end) items.push({ date: t.date, name: t.note || '', amount: t.amount, save: false });
+    }
+    items.sort((a, b) => a.date.localeCompare(b.date));
+    const paid = sum(state.tx.filter((t) => t.type === 'out' && t.date >= p.start && t.date <= today && t.date <= p.end));
+    const coming = sum(items.filter((x) => !x.save));
+    return { ...p, items, paid, coming, total: round(paid + coming), saving: sum(items.filter((x) => x.save)) };
   }
 
   // เงินเดิมจ่ายบิลบัตรก่อน ขาดเท่าไรหักจากรายรับ เหลือเท่าไรรวมเข้างบได้ถ้าเลือก
@@ -302,7 +331,7 @@
     }
     let upcoming = 0;
     for (const r of state.recurring) {
-      if (r.type !== 'out' || isCard(r.wallet)) continue;
+      if ((r.type !== 'out' && !isSaving(state, r)) || isCard(r.wallet)) continue;
       for (const d of dueDates(r, s.end)) if (d > today) upcoming += r.amount;
     }
     // รายการประจำบนบัตรของรอบนี้ กันไว้ตั้งแต่ตอนนี้ ทั้งที่ลงบัตรแล้วรอใบแจ้งหนี้และที่ยังไม่ถึงวัน
@@ -341,6 +370,7 @@
     const isCard = (id) => cards.some((w) => w.id === id);
     let fixed = 0;
     for (const r of state.recurring) {
+      if (isSaving(state, r) && !isCard(r.wallet)) { fixed += r.amount; continue; }
       if (r.type !== 'out') continue;
       if (!isCard(r.wallet)) { fixed += r.amount; continue; }
       const card = cards.find((w) => w.id === r.wallet);
@@ -404,6 +434,7 @@
     for (const r of state.recurring) {
       while (r.next <= today && !(r.months && r.no > r.months)) {
         const entry = { date: r.next, type: r.type, cat: r.cat, wallet: r.wallet, recurring: true };
+        if (r.type === 'move') entry.to = r.to;
         if (r.months) {
           const plan = installment(r.price, r.months, r.rate);
           const label = `งวด ${r.no}/${r.months}`;
@@ -459,6 +490,19 @@
   function upgrade(state) {
     if (!state.cats.some((c) => c.id === 'donate' || c.name === 'บริจาค')) state.cats.push({ id: 'donate', name: 'บริจาค', budget: 0 });
     if (!state.wallets.some((w) => w.kind === 'save')) state.wallets.push({ id: 'save', name: 'เงินออม', kind: 'save', opening: 0 });
+    // ครั้งเดียว: รายการเกิดซ้ำชื่อมีคำว่า "ออม" ที่เคยตั้งเป็นรายจ่าย เปลี่ยนเป็นโอนเข้ากระเป๋าเงินออม
+    // รายการที่ลงไปแล้วจากรายการนั้นเปลี่ยนตาม เพื่อไม่ให้หักงบ
+    if (!state.savingsMoved) {
+      const to = state.wallets.find((w) => w.kind === 'save').id;
+      for (const r of state.recurring) {
+        if (r.type !== 'out' || r.months || !/ออม/.test(r.name)) continue;
+        for (const t of state.tx) {
+          if (t.recurring && t.type === 'out' && t.note === r.name && t.wallet === r.wallet) Object.assign(t, { type: 'move', cat: 'save', to });
+        }
+        Object.assign(r, { type: 'move', cat: 'save', to });
+      }
+      state.savingsMoved = true;
+    }
     return state;
   }
 
@@ -471,7 +515,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, period, upcomingList, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

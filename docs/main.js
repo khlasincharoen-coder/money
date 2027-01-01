@@ -23,6 +23,9 @@ let proposal = null;
 let editFrom = 'home';
 // วันที่สำรองข้อมูลล่าสุด เก็บแยกจากข้อมูลหลัก รูปแบบข้อมูลเดิมจึงไม่เปลี่ยน
 const BACKUP_KEY = 'money-last-backup';
+// ช่วงที่ดูในหน้าภาพรวม (cycle = รอบเงินเดือน, month = เดือนปฏิทิน) เก็บแยกจากข้อมูลหลักเช่นกัน
+const PERIOD_KEY = 'money-period';
+let periodMode = localStorage.getItem(PERIOD_KEY) === 'month' ? 'month' : 'cycle';
 
 function save() {
   if (loadError) return toast('อ่านข้อมูลเดิมไม่ได้ จึงยังไม่บันทึกทับ กรุณากู้จากไฟล์สำรองในหน้าตั้งค่า', { bad: true });
@@ -378,9 +381,31 @@ function plannerCard() {
     h('h2', null, 'กำลังจะซื้อของใหม่'), field('ราคา', price), buy);
 }
 
+// รายจ่ายที่จะถึง: แยกจากที่จ่ายแล้ว และบอกยอดรวมทั้งช่วง
+function upcomingCard(range) {
+  const u = Store.upcomingList(state, today(), range);
+  const rows = u.items.map((x) => h('div', { className: 'row' },
+    h('span', null, x.name || 'ไม่มีชื่อรายการ', h('small', null, `${thai(x.date)}${x.save ? ' · โอนเข้าเงินออม ไม่นับในงบ' : ''}`)),
+    h('span', null, bahtU(x.amount))));
+  return card('รายจ่ายที่จะถึง',
+    rows.length ? rows : h('small', null, `ไม่มีรายจ่ายที่จะถึงก่อน ${thai(u.end)}`),
+    h('div', { className: 'row' }, 'จ่ายแล้ว', h('b', null, bahtU(u.paid))),
+    h('div', { className: 'row' }, 'จะถึง', h('b', null, bahtU(u.coming))),
+    h('div', { className: 'row' }, `รวมทั้งช่วง (ถึง ${thai(u.end)})`, h('b', null, bahtU(u.total))),
+    u.saving ? h('small', null, `เงินออมที่จะโอนอีก ${baht(u.saving)} บาท ไม่รวมในยอดนี้`) : null);
+}
+
 function overview() {
   const now = today();
-  const s = Store.summary(state, now);
+  const cycleRange = Store.cycle(state.paydays, now);
+  const range = Store.period(state, now, periodMode);
+  // งบตั้งไว้ต่อรอบเงินเดือน ถ้าเดือนปฏิทินไม่ตรงกับรอบ จะไม่เทียบกับงบ
+  const withBudget = range.start === cycleRange.start && range.end === cycleRange.end;
+  const s = Store.summary(state, now, range);
+  const pick = (mode, label) => h('button', {
+    className: 'soft' + (periodMode === mode ? ' on' : ''), 'aria-pressed': String(periodMode === mode),
+    onclick: () => { periodMode = mode; localStorage.setItem(PERIOD_KEY, mode); render(); },
+  }, label);
   const cats = s.cats.filter((c) => c.used).sort((a, b) => b.used - a.used)
     .map((c) => h('div', { className: 'row' }, h('span', null, c.name), h('span', null, bahtU(c.used))));
   const [y, m] = month.split('-').map(Number);
@@ -394,15 +419,20 @@ function overview() {
       String(i), h('small', null, total ? baht(Math.round(total)) : state.paydays.includes(date) ? 'เงินเข้า' : ' ')));
   }
   const move = (n) => () => { month = Store.addMonth(month + '-01', n).slice(0, 7); day = month + '-01'; render(); };
+  const budget = withBudget && s.budget;
   return [
-    card('รอบนี้',
+    h('div', { className: 'chips period' }, pick('cycle', 'ตามรอบเงินเดือน'), pick('month', 'ตามเดือนปฏิทิน')),
+    card(periodMode === 'month' ? 'เดือนนี้' : 'รอบนี้',
+      h('small', null, `${thai(range.start)} ถึง ${thai(range.end)}`),
       h('div', { className: 'row' }, 'ใช้ไปแล้ว', h('b', null, bahtU(s.spent))),
-      h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, bahtU(s.budget))),
-      s.budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
-      h('div', { className: 'row' }, 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: s.budget && s.forecast > s.budget ? 'bad' : '' }, bahtU(s.forecast))),
-      s.budget ? h('div', { className: 'row' }, `เฉลี่ยใช้ได้วันละ (ถึง ${thai(s.end)})`, h('b', { className: s.perDay < 0 ? 'bad' : '' }, bahtU(s.perDay))) : null,
-      s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
+      withBudget ? h('div', { className: 'row' }, 'งบรอบนี้', h('b', null, bahtU(s.budget))) : null,
+      budget ? h('div', { className: 'bar' }, h('i', { className: s.spent > s.budget ? 'over' : '', style: `width:${Math.min(100, (s.spent / s.budget) * 100)}%` })) : null,
+      h('div', { className: 'row' }, periodMode === 'month' ? 'คาดว่าสิ้นเดือนใช้รวม' : 'คาดว่าสิ้นรอบใช้รวม', h('b', { className: budget && s.forecast > s.budget ? 'bad' : '' }, bahtU(s.forecast))),
+      budget ? h('div', { className: 'row' }, `เฉลี่ยใช้ได้วันละ (ถึง ${thai(s.end)})`, h('b', { className: s.perDay < 0 ? 'bad' : '' }, bahtU(s.perDay))) : null,
+      withBudget && s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null,
+      withBudget ? null : h('small', null, 'งบตั้งไว้ต่อรอบเงินเดือน สลับเป็น "ตามรอบเงินเดือน" เพื่อเทียบกับงบ'),
       h('small', null, 'ยอดคาดการณ์คิดจากค่าเฉลี่ยต่อวันที่ใช้มา รวมรายการที่เกิดซ้ำ ช่วงต้นรอบอาจคลาดมาก')),
+    upcomingCard(range),
     plannerCard(),
     insightCard(),
     card('ใช้ไปกับอะไร', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
@@ -713,9 +743,15 @@ function itemForm(withDay) {
   const name = h('input', { id: withDay ? 'recurring-name' : 'quick-name', placeholder: withDay ? 'เช่น ค่าเน็ต' : 'เช่น ค่าข้าว' });
   const amount = h('input', { inputmode: 'decimal' });
   const cat = select(state.cats, 'other');
-  const wallet = select(state.wallets, withDay ? 'bank' : 'cash');
+  const saveWallet = state.wallets.find((w) => w.kind === 'save');
+  const wallet = select(state.wallets.filter((w) => w !== saveWallet || !withDay), withDay ? 'bank' : 'cash');
   const date = h('input', { type: 'date', value: today() });
-  return [field('ชื่อ', name), field('ยอดเงิน', amount), field('หมวด', cat), field('กระเป๋า', wallet),
+  // รายการเกิดซ้ำเป็นเงินออมได้ = โอนเข้ากระเป๋าเงินออม ไม่หักงบ
+  const kind = withDay && saveWallet ? select([{ id: 'out', name: 'รายจ่าย' }, { id: 'save', name: 'เงินออม (โอนเข้ากระเป๋าเงินออม ไม่หักงบ)' }], 'out', {
+    onchange: () => { catField.hidden = kind.value === 'save'; },
+  }) : null;
+  const catField = field('หมวด', cat);
+  return [field('ชื่อ', name), field('ยอดเงิน', amount), kind && field('ประเภท', kind), catField, field(kind ? 'จากกระเป๋า' : 'กระเป๋า', wallet),
     withDay ? field('ครบกำหนดครั้งถัดไป (จากนั้นลงให้ทุกเดือน)', date) : null,
     h('button', {
       onclick: () => {
@@ -725,7 +761,8 @@ function itemForm(withDay) {
         if (withDay && !date.value) return showError(date, 'ใส่วันที่');
         const item = { id: Store.newId(), name: name.value.trim(), amount: value, cat: cat.value, wallet: wallet.value };
         if (withDay) {
-          state.recurring.push({ ...item, type: 'out', next: date.value, day: Number(date.value.slice(8)) });
+          const saving = kind?.value === 'save' ? { type: 'move', cat: 'save', to: saveWallet.id } : { type: 'out' };
+          state.recurring.push({ ...item, ...saving, next: date.value, day: Number(date.value.slice(8)) });
           Store.postRecurring(state, today());
         } else state.quick.push(item);
         save();
@@ -834,7 +871,7 @@ function settings() {
         onclick: () => { if (newCat.value.trim()) { state.cats.push({ id: Store.newId(), name: newCat.value.trim(), budget: 0 }); save(); render(); } },
       }, 'เพิ่ม'))),
     card('ปุ่มจดด่วน', removable('quick', (q) => `${q.name} ${baht(q.amount)}`), itemForm(false)),
-    card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)} (${r.months ? `งวด ${r.no}/${r.months} สุดท้าย ${thai(Store.addMonth(r.next, r.months - r.no, r.day))} ` : ''}ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
+    card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)}${r.type === 'move' ? ' โอนเข้าเงินออม' : ''} (${r.months ? `งวด ${r.no}/${r.months} สุดท้าย ${thai(Store.addMonth(r.next, r.months - r.no, r.day))} ` : ''}ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
     card('สำรองและกู้ข้อมูล',
       h('small', null, 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น ควรสำรองเป็นประจำ ไฟล์สำรองมีข้อมูลการเงินของคุณ เก็บในที่ส่วนตัว'),
       h('div', { className: last && daysSince(last) <= 7 ? 'good' : 'bad' }, last ? `สำรองล่าสุด ${thai(last)}` : 'ยังไม่เคยสำรองข้อมูล'),
