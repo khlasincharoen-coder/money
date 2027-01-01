@@ -490,20 +490,42 @@
   function upgrade(state) {
     if (!state.cats.some((c) => c.id === 'donate' || c.name === 'บริจาค')) state.cats.push({ id: 'donate', name: 'บริจาค', budget: 0 });
     if (!state.wallets.some((w) => w.kind === 'save')) state.wallets.push({ id: 'save', name: 'เงินออม', kind: 'save', opening: 0 });
-    // ครั้งเดียว: รายการเกิดซ้ำชื่อมีคำว่า "ออม" ที่เคยตั้งเป็นรายจ่าย เปลี่ยนเป็นโอนเข้ากระเป๋าเงินออม
-    // รายการที่ลงไปแล้วจากรายการนั้นเปลี่ยนตาม เพื่อไม่ให้หักงบ
-    if (!state.savingsMoved) {
-      const to = state.wallets.find((w) => w.kind === 'save').id;
-      for (const r of state.recurring) {
-        if (r.type !== 'out' || r.months || !/ออม/.test(r.name)) continue;
-        for (const t of state.tx) {
-          if (t.recurring && t.type === 'out' && t.note === r.name && t.wallet === r.wallet) Object.assign(t, { type: 'move', cat: 'save', to });
-        }
-        Object.assign(r, { type: 'move', cat: 'save', to });
-      }
-      state.savingsMoved = true;
-    }
     return state;
+  }
+
+  // รายการเกิดซ้ำที่ชื่อมีคำว่า "ออม" แต่ตั้งเป็นรายจ่าย แอปเดาว่าอาจเป็นเงินออม ต้องให้ผู้ใช้ยืนยันก่อนเปลี่ยน
+  function savingGuesses(state) {
+    const box = state.wallets.find((w) => w.kind === 'save');
+    if (!box) return [];
+    return state.recurring.filter((r) => r.type === 'out' && !r.months && !r.keepExpense && /ออม/.test(r.name) && r.wallet !== box.id);
+  }
+
+  // เปลี่ยนรายการเกิดซ้ำเป็นโอนเข้ากระเป๋าเงินออม พร้อมรายการที่ลงไปแล้ว
+  // ยอดกระเป๋าทุกใบต้องเท่าเดิม: ยอดเงินออมที่ผู้ใช้พิมพ์ไว้รวมเงินที่โอนไปแล้ว จึงลดยอดตั้งต้นเท่ากับที่เปลี่ยน
+  function makeSaving(state, id) {
+    const box = state.wallets.find((w) => w.kind === 'save');
+    const r = state.recurring.find((x) => x.id === id);
+    if (!box || !r) return 0;
+    let moved = 0;
+    for (const t of state.tx) {
+      if (t.recurring && t.type === 'out' && t.note === r.name && t.wallet === r.wallet) {
+        Object.assign(t, { type: 'move', cat: 'save', to: box.id });
+        moved += t.amount;
+      }
+    }
+    Object.assign(r, { type: 'move', cat: 'save', to: box.id });
+    box.opening = round(box.opening - moved);
+    return round(moved);
+  }
+
+  // ข้อมูลที่รุ่นวันที่ 1 ม.ค. 2570 เปลี่ยนให้เองโดยไม่ได้ถาม: รายการเงินออมที่ลงไปแล้วถูกบวกเข้ากระเป๋าเงินออม
+  // ถ้าผู้ใช้พิมพ์ยอดเงินออมไว้ ยอดอาจสูงเกินจริงเท่ากับยอดนี้ ให้ผู้ใช้ตรวจแล้วเลือกเอง
+  function savingReview(state) {
+    const box = state.wallets.find((w) => w.kind === 'save');
+    if (!state.savingsMoved || state.savingsReviewed || !box || box.opening === 0) return null;
+    const names = new Set(state.recurring.filter((r) => r.type === 'move' && r.to === box.id && /ออม/.test(r.name)).map((r) => r.name));
+    const items = state.tx.filter((t) => t.recurring && t.type === 'move' && t.to === box.id && names.has(t.note) && t.date <= '2027-01-01');
+    return items.length ? { count: items.length, total: sum(items) } : null;
   }
 
   function restore(text) {
@@ -515,7 +537,7 @@
     return upgrade(data);
   }
 
-  const api = { newState, period, upcomingList, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { newState, period, upcomingList, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);

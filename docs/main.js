@@ -280,6 +280,26 @@ function startCard() {
       x.done ? h('span', { className: 'good' }, 'เสร็จแล้ว') : h('button', { onclick: () => go(x.tab, x.target) }, 'ไปทำ')))));
 }
 
+// ถามก่อนเปลี่ยนรายการที่ดูเหมือนเงินออมเป็นการโอนเข้ากระเป๋าเงินออม แอปไม่เปลี่ยนเอง
+function savingCards() {
+  const asks = Store.savingGuesses(state).map((r) => card('รายการนี้เป็นเงินออมหรือเปล่า',
+    h('p', null, `"${r.name}" ${baht(r.amount)} บาทต่อเดือน ตั้งไว้เป็นรายจ่าย จึงถูกหักจากงบ`),
+    h('small', null, 'ถ้าเป็นเงินออม แอปจะเปลี่ยนเป็นการโอนเข้ากระเป๋าเงินออม ไม่หักงบ แต่ยังกันเงินไว้ก่อนวันเงินเดือนเข้า ยอดทุกกระเป๋าเท่าเดิม'),
+    h('div', { className: 'row' },
+      h('button', { onclick: () => { Store.makeSaving(state, r.id); save(); toast(`เปลี่ยน ${r.name} เป็นโอนเข้าเงินออมแล้ว`); render(); } }, 'เป็นเงินออม'),
+      h('button', { className: 'soft', onclick: () => { r.keepExpense = true; save(); render(); } }, 'ไม่ใช่ เป็นรายจ่าย'))));
+  const review = Store.savingReview(state);
+  const box = state.wallets.find((w) => w.kind === 'save');
+  const check = review && card('ตรวจยอดเงินออม',
+    h('p', null, `ตอนปรับแอปเมื่อ 1 ม.ค. 2570 แอปเปลี่ยนรายการเงินออมที่ลงไปแล้ว ${review.count} รายการ รวม ${baht(review.total)} บาท เป็นการโอนเข้ากระเป๋าเงินออม`),
+    h('div', { className: 'row' }, 'ยอดกระเป๋าเงินออมตอนนี้', h('b', null, bahtU(Store.balance(state, box)))),
+    h('small', null, `ถ้ายอดที่คุณพิมพ์ไว้ในกระเป๋าเงินออมรวมเงินก้อนนี้อยู่แล้ว ยอดตอนนี้จะสูงเกินจริง ${baht(review.total)} บาท`),
+    h('div', { className: 'row' },
+      h('button', { onclick: () => { box.opening = Store.round(box.opening - review.total); state.savingsReviewed = true; save(); toast(`หักยอดเงินออมออก ${baht(review.total)} บาทแล้ว`); render(); } }, `สูงเกิน หักออก ${baht(review.total)}`),
+      h('button', { className: 'soft', onclick: () => { state.savingsReviewed = true; save(); render(); } }, 'ยอดถูกแล้ว')));
+  return [...asks, check];
+}
+
 // เตือนเมื่อไม่ได้สำรองข้อมูลเกิน 7 วัน
 function backupReminder() {
   if (!state.tx.length) return null;
@@ -310,6 +330,7 @@ function home() {
   const note = { none: 'ยังไม่ได้ใส่วันเงินเดือนเข้า จึงนับตามเดือนปฏิทิน', start: 'วันเริ่มรอบเป็นค่าประมาณ ใส่วันเงินเดือนเข้าครั้งก่อนได้ที่หน้าตั้งค่า', end: 'หมดรายการวันเงินเดือนเข้าแล้ว ใส่วันของปีใหม่ที่หน้าตั้งค่า' }[s.guessed];
   return [
     startCard(),
+    ...savingCards(),
     card(null, head, h('small', null, `รอบ ${thai(s.start)} ถึง ${thai(s.end)}`), note && h('small', { className: 'bad' }, note), s.overIncome ? h('div', { className: 'bad' }, overText(s)) : null),
     budgetCard(),
     survivalCard(),
