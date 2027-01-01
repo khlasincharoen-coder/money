@@ -435,7 +435,7 @@ function plannerCard() {
           h('small', null, best.short ? `ยังขาดอีก ${baht(best.short)} บาท ต้องลดรายจ่ายอื่นด้วย` : 'พอส่วนที่ขาด และเสียดอกเบี้ยน้อยที่สุด'),
           ...best.picked.map((t) => h('div', { className: 'row' }, h('span', null, t.note || catName(t.cat), h('small', null, `${thai(t.date)} เต็ม ${baht(t.amount)}`)), h('b', null, `${baht(t.monthly)}/เดือน`))),
           ...options.map((o) => h('div', { className: 'row term' }, h('span', null, `${o.months} เดือน${o === best ? ' (แนะนำ)' : ''}`,
-            h('small', null, `ดอกเบี้ยรวม ${baht(o.interest)}${o.short ? ` · ยังขาด ${baht(o.short)}` : ' · พอ'}`)), h('b', null, `${baht(o.monthly)}/เดือน`))),
+            h('small', null, `ดอกเบี้ยรวม ${baht(o.interest)}${o.short ? ` · รอบหน้ายังขาด ${baht(o.short)} บาท` : ` · รอบหน้าเหลือ ${baht(Store.round(o.relief + found.free))} บาท`}`)), h('b', null, `${baht(o.monthly)}/เดือน`))),
         ] : [h('small', null, 'ไม่มีรายการบัตรที่ยังเปลี่ยนเป็นผ่อนได้ ต้องลดรายจ่าย')]));
     }
     const value = toAmount(price.value);
