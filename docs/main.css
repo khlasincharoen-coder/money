@@ -64,6 +64,10 @@ nav button.on { color: var(--pink); font-weight: 700; }
 .big.ratio { font-size: clamp(2rem, 11vw, 2.8rem); }
 button.plan-item, button.plan-term { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: center; width: 100%; margin: 6px 0; padding: 10px 12px; text-align: left; font: inherit; font-weight: 400; color: inherit; background: #fff; border: 2px solid #ccc; border-radius: 12px; }
 button.plan-item small, button.plan-term small { display: block; }
+/* รายละเอียดของแต่ละจำนวนเดือนกว้างเต็มกรอบ ค่างวดอยู่บรรทัดเดียวกับหัวข้อ */
+button.plan-term > span { display: contents; }
+button.plan-term small { grid-column: 1 / -1; }
+button.plan-term > b { grid-row: 1; grid-column: 2; white-space: nowrap; }
 button.plan-item .tap { grid-column: 1 / -1; color: var(--pink); font-weight: 700; }
 button.plan-item.on, button.plan-term.on { border-color: var(--pink); background: #fdf1f4; }
 button.plan-save { display: block; width: 100%; margin: 10px 0 4px; }

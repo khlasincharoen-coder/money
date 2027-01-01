@@ -422,7 +422,7 @@ function plannerCard() {
   // สิ่งที่ผู้ใช้แตะเลือก: จำนวนเดือน และรายการที่จะเปลี่ยนเป็นผ่อน ยังไม่เลือกปุ่มบันทึกจะกดไม่ได้
   let chosen = null;
   const selected = new Set();
-  const room = (n) => (n < 0 ? `รอบหน้ายังขาด ${baht(-n)} บาท` : `รอบหน้ามีช่องว่างให้ใช้จ่ายได้ ${baht(n)} บาท`);
+  const room = (n) => (n < 0 ? `รอบหน้ายังขาด ${baht(-n)}\u00a0บาท` : `รอบหน้ามีช่องว่างให้ใช้จ่ายได้ ${baht(n)}\u00a0บาท`);
   const convert = (items, months, percent) => {
     const olds = items.map((item) => state.tx.find((t) => t.id === item.id));
     const lines = olds.map((old) => `${old.note || catName(old.cat)} ${baht(old.amount)} บาท เดือนละ ${baht(Store.installment(old.amount, months, percent).amount)}`);
