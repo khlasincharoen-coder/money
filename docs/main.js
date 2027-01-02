@@ -570,6 +570,143 @@ function overview() {
   ];
 }
 
+let itemsView = 'now';
+let planEditing = null;
+const openGroups = new Set();
+const ITEM_VIEWS = [['past', 'ก่อนรอบนี้'], ['now', 'รอบนี้'], ['future', 'อนาคต'], ['all', 'ทั้งหมด']];
+
+function itemRow(title, detail, amount, edit, remove) {
+  return h('div', { className: 'item' },
+    h('div', { className: 'row' }, h('div', null, title, h('small', null, detail)), h('b', null, amount)),
+    h('div', { className: 'row item-actions' },
+      h('button', { className: 'soft', onclick: edit }, 'แก้ไข'),
+      h('button', { className: 'danger', onclick: remove }, 'ลบ')));
+}
+
+function txItem(t) {
+  const detail = `${thai(t.date)} · ${t.type === 'move' ? `${catName(t.cat)} จาก ${walletName(t.wallet)} ไป ${walletName(t.to)}` : walletName(t.wallet)}`;
+  const amount = `${{ in: '+', out: '−', move: '⇄ ' }[t.type]}${baht(t.amount)}`;
+  return itemRow(t.note || catName(t.cat), detail, amount,
+    () => { editFrom = 'items'; editing = t.id; go('add'); },
+    () => {
+      if (!confirm(`ลบ "${t.note || catName(t.cat)}" ${baht(t.amount)} บาท?`)) return;
+      const i = state.tx.indexOf(t);
+      state.tx.splice(i, 1);
+      save();
+      render();
+      toast('ลบรายการแล้ว', { undo: () => { state.tx.splice(Math.min(i, state.tx.length), 0, t); save(); render(); } });
+    });
+}
+
+function planItem(r) {
+  const detail = `ครั้งถัดไป ${thai(r.next)}${r.months ? ` · งวด ${r.no}/${r.months}` : ' · ทุกเดือน'} · ${walletName(r.wallet)}`;
+  return itemRow(r.name, detail, baht(r.amount),
+    () => { planEditing = r.id; render(); window.scrollTo(0, 0); },
+    () => {
+      if (!confirm(`เลิกรายการ "${r.name}"? งวดต่อจากนี้จะไม่ถูกบันทึก รายการที่ลงไปแล้วยังอยู่`)) return;
+      const i = state.recurring.indexOf(r);
+      state.recurring.splice(i, 1);
+      save();
+      render();
+      toast('เลิกรายการแล้ว', { undo: () => { state.recurring.splice(Math.min(i, state.recurring.length), 0, r); save(); render(); } });
+    });
+}
+
+function planForm(r) {
+  const text = (value, extra) => h('input', { value: String(value), ...extra });
+  const number = (value) => text(value, { inputmode: 'decimal' });
+  const name = text(r.name);
+  const next = h('input', { type: 'date', value: r.next });
+  const wallet = select(state.wallets, r.wallet);
+  const cat = r.type === 'out' ? select(state.cats, r.cat) : null;
+  const close = () => { planEditing = null; render(); };
+  let price, months, no, fee, scope, amount, preview, oldFee;
+  if (r.months) {
+    oldFee = Store.planOf(r).nextInterest;
+    price = number(r.price);
+    months = number(r.months);
+    no = number(r.no);
+    fee = number(oldFee);
+    scope = select([{ id: 'all', name: 'ทุกงวดที่เหลือ' }, { id: 'next', name: 'งวดถัดไปงวดเดียว' }], r.nextFee === undefined ? 'all' : 'next');
+    preview = h('div', { className: 'next-money' });
+    const show = () => {
+      const p = toAmount(price.value), m = Number(months.value), f = Number(fee.value);
+      preview.textContent = p && m > 0 && f >= 0 ? `งวดถัดไป ${baht(Store.round(Store.round(p / m) + f))} บาท` : '';
+    };
+    for (const el of [price, months, fee]) el.addEventListener('input', show);
+    show();
+  } else amount = number(r.amount);
+  const submit = () => {
+    if (!next.value || next.value <= today()) return showError(next, 'เลือกวันหลังจากวันนี้');
+    const v = { name: name.value.trim() || r.name, next: next.value, wallet: wallet.value, ...(cat && { cat: cat.value }) };
+    if (r.months) {
+      v.price = toAmount(price.value);
+      v.months = Number(months.value);
+      v.no = Number(no.value);
+      const f = Number(fee.value);
+      if (!v.price) return showError(price, 'ใส่ราคาเต็ม');
+      if (!Number.isInteger(v.months) || v.months < 1) return showError(months, 'ใส่จำนวนเดือน');
+      if (!Number.isInteger(v.no) || v.no < 1 || v.no > v.months) return showError(no, `ใส่งวด 1 ถึง ${v.months}`);
+      if (fee.value.trim() === '' || !(f >= 0)) return showError(fee, 'ใส่ดอกเบี้ยเป็นบาท ถ้าไม่มีใส่ 0');
+      // ไม่ได้แตะช่องดอกเบี้ย ให้คิดตามอัตราเดิมต่อไป
+      if (f !== oldFee || (scope.value === 'next') !== (r.nextFee !== undefined)) { v.fee = f; v.onlyNext = scope.value === 'next'; }
+    } else {
+      v.amount = toAmount(amount.value);
+      if (!v.amount) return showError(amount, 'ใส่ยอดเงินมากกว่า 0');
+    }
+    const before = { ...r };
+    Store.editPlan(state, r.id, v);
+    save();
+    close();
+    toast('แก้รายการแล้ว', { undo: () => { state.recurring[state.recurring.findIndex((x) => x.id === before.id)] = before; save(); render(); } });
+  };
+  return card(r.months ? 'แก้รายการผ่อน' : 'แก้รายการประจำ',
+    field('รายการ', name),
+    r.months
+      ? [field('ราคาเต็ม (บาท)', price), field('จำนวนเดือน', months), field('งวดถัดไปคืองวดที่', no),
+        field('ดอกเบี้ยต่องวด (บาท) ตามใบแจ้งหนี้', fee), field('ดอกเบี้ยนี้ใช้กับ', scope), preview]
+      : field('ยอดเงิน (บาท)', amount),
+    field('วันของครั้งถัดไป', next), cat && field('หมวด', cat), field('กระเป๋า', wallet),
+    h('div', { className: 'row save-bar' }, h('button', { onclick: submit }, 'บันทึก'), h('button', { className: 'soft', onclick: close }, 'ยกเลิก')));
+}
+
+function itemsPage() {
+  const now = today();
+  const start = Store.cycle(state.paydays, now).start;
+  const editingPlan = state.recurring.find((r) => r.id === planEditing);
+  if (editingPlan) return [planForm(editingPlan)];
+  const inView = { past: (t) => t.date < start, now: (t) => t.date >= start && t.date <= now, future: (t) => t.date > now, all: () => true }[itemsView];
+  const groups = new Map();
+  const add = (id, name, order, date, amount, row) => {
+    if (!groups.has(id)) groups.set(id, { id, name, order, total: 0, rows: [] });
+    const g = groups.get(id);
+    g.total = Store.round(g.total + amount);
+    g.rows.push({ date, row });
+  };
+  const place = (x, date, amount, row) => {
+    if (x.type === 'out') add(x.cat, catName(x.cat), 0, date, amount, row);
+    else if (x.type === 'in') add('income', 'รายรับ', 1, date, amount, row);
+    else add('move', 'โอนเงินและเงินออม', 2, date, amount, row);
+  };
+  for (const t of state.tx.filter(inView)) place(t, t.date, t.amount, txItem(t));
+  if (itemsView === 'future') for (const r of state.recurring) place(r, r.next, r.amount, planItem(r));
+  const sorted = [...groups.values()].sort((a, b) => a.order - b.order || b.total - a.total);
+  return [
+    h('div', { className: 'chips period views' }, ITEM_VIEWS.map(([id, label]) => h('button', {
+      className: 'soft' + (itemsView === id ? ' on' : ''), 'aria-pressed': String(itemsView === id),
+      onclick: () => { itemsView = id; render(); },
+    }, label))),
+    itemsView === 'future' ? h('small', null, 'รายการประจำและผ่อนชำระแสดงเฉพาะครั้งถัดไป') : null,
+    sorted.length ? sorted.map((g) => {
+      const box = h('details', { className: 'group', ...(openGroups.has(g.id) && { open: '' }) },
+        h('summary', null, h('span', null, `${g.name} (${g.rows.length})`), h('b', null, bahtU(g.total))),
+        g.rows.sort((a, b) => (itemsView === 'future' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date))).map((x) => x.row));
+      box.addEventListener('toggle', () => { if (box.open) openGroups.add(g.id); else openGroups.delete(g.id); });
+      return h('section', null, box);
+    }) : card(null, h('small', null, 'ไม่มีรายการ')),
+  ];
+}
+
 // หมวดรายรับ: ชุดตั้งต้น บวกที่ผู้ใช้เพิ่มเอง โดยให้ "อื่น ๆ" อยู่ท้ายเสมอ
 const incomeSources = () => [...new Set(['เงินเดือน', 'เบี้ยประชุม', 'ค่าล่วงเวลา (โอที)', 'ดอกเบี้ย', 'มีคนให้', ...(state.incomeSources || [])]), 'อื่น ๆ'];
 
@@ -1040,7 +1177,7 @@ function settings() {
   ];
 }
 
-const TABS = [['home', 'หน้าหลัก', home], ['overview', 'ภาพรวม', overview], ['add', 'จด', add], ['wallets', 'กระเป๋า', wallets], ['settings', 'ตั้งค่า', settings]];
+const TABS = [['home', 'หน้าหลัก', home], ['overview', 'ภาพรวม', overview], ['add', 'จด', add], ['items', 'รายการ', itemsPage], ['wallets', 'กระเป๋า', wallets], ['settings', 'ตั้งค่า', settings]];
 
 // วาดหน้าใหม่หลังแก้ตัวเลขในช่อง โดยไม่ทำให้ช่องหรือปุ่มที่ผู้ใช้แตะต่อหายไป
 // ถ้าผู้ใช้แตะช่องกรอกถัดไป รอวาดตอนออกจากช่องกรอก แป้นพิมพ์จึงไม่หุบ
@@ -1078,7 +1215,7 @@ function render() {
   // แตะแท็บจด เปิดแป้นตัวเลขที่ช่องยอดเงินทันที
   document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', {
     className: id === tab ? 'on' : '', 'aria-current': id === tab ? 'page' : 'false',
-    onclick: () => { editing = null; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
+    onclick: () => { editing = null; planEditing = null; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
   }, name)));
 }
 // ไปหน้าที่เลือก ถ้าระบุช่อง จะเลื่อนไปและวางเคอร์เซอร์ที่ช่องนั้น

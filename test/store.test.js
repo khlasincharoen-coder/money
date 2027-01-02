@@ -480,3 +480,16 @@ test('the installment deadline is the next statement date of the card that holds
   assert.deepStrictEqual(Store.planner(s, '2030-01-16').deadline, { date: '2030-01-17', days: 1 });
   assert.deepStrictEqual(Store.planner(s, '2030-01-17').deadline, { date: '2030-01-17', days: 0 });
 });
+
+test('แก้ดอกเบี้ยรายการผ่อนตามใบแจ้งหนี้ ได้ทั้งงวดเดียวและทุกงวดที่เหลือ', () => {
+  const s = Store.newState();
+  s.recurring.push({ id: 'p', name: 'ของผ่อน', type: 'out', cat: 'other', wallet: 'cash', price: 600, months: 6, no: 2, rate: 1, amount: 106, next: '2030-01-10', day: 10 });
+  Store.editPlan(s, 'p', { next: '2030-01-10', fee: 4.5, onlyNext: true });
+  assert.equal(s.recurring[0].amount, 104.5);
+  Store.postRecurring(s, '2030-01-10');
+  assert.deepEqual(s.tx.map((t) => t.amount), [100, 4.5]);
+  assert.equal(s.recurring[0].amount, 106);
+  Store.editPlan(s, 'p', { next: '2030-02-10', fee: 0, onlyNext: false });
+  Store.postRecurring(s, '2030-03-10');
+  assert.deepEqual(s.tx.slice(2).map((t) => t.amount), [100, 100]);
+});

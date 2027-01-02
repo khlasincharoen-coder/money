@@ -76,6 +76,29 @@
     return { principal, interest, amount: round(principal + interest), last: round(price - principal * (months - 1)) };
   }
 
+  // รายการผ่อนที่ผู้ใช้แก้ดอกเบี้ยตามใบแจ้งหนี้: fee = ทุกงวดที่เหลือ, nextFee = เฉพาะงวดถัดไป (หน่วยบาท)
+  function planOf(r) {
+    const x = installment(r.price, r.months, r.rate);
+    const interest = r.fee ?? x.interest;
+    const nextInterest = r.nextFee ?? interest;
+    return { ...x, interest, nextInterest, amount: round(x.principal + nextInterest) };
+  }
+
+  // แก้รายการประจำหรือรายการผ่อนที่ยังไม่ถึงกำหนด รายการที่ลงบัญชีไปแล้วไม่เปลี่ยน
+  function editPlan(state, id, v) {
+    const r = state.recurring.find((x) => x.id === id);
+    if (!r) return null;
+    const { fee, onlyNext, ...rest } = v;
+    Object.assign(r, rest, { day: Number(v.next.slice(8)) });
+    if (!r.months) return r;
+    if (fee !== undefined) {
+      if (onlyNext) r.nextFee = fee;
+      else { r.fee = fee; delete r.nextFee; }
+    }
+    r.amount = planOf(r).amount;
+    return r;
+  }
+
   function summary(state, today, range) {
     const c = range || cycle(state.paydays, today);
     const out = state.tx.filter((t) => t.type === 'out' && t.date >= c.start && t.date <= c.end);
@@ -350,9 +373,9 @@
     let later = 0;
     for (const r of state.recurring) {
       if (!r.months || r.wallet !== w.id) continue;
-      const plan = installment(r.price, r.months, r.rate);
+      const plan = planOf(r);
       const coming = round(r.price - plan.principal * (r.no - 1));
-      const fee = plan.interest * (r.months - r.no + 1);
+      const fee = plan.interest * (r.months - r.no) + plan.nextInterest;
       principal += coming;
       interest += fee;
       later += coming + fee;
@@ -547,11 +570,12 @@
         const entry = { date: r.next, type: r.type, cat: r.cat, wallet: r.wallet, recurring: true };
         if (r.type === 'move') entry.to = r.to;
         if (r.months) {
-          const plan = installment(r.price, r.months, r.rate);
+          const plan = planOf(r);
           const label = `งวด ${r.no}/${r.months}`;
           state.tx.push({ ...entry, id: newId(), amount: r.no === r.months ? plan.last : plan.principal, note: `${r.name} ${label}`, plan: 'principal' });
-          if (plan.interest) state.tx.push({ ...entry, id: newId(), amount: plan.interest, note: `ดอกเบี้ย ${r.name} ${label}`, plan: 'interest' });
+          if (plan.nextInterest) state.tx.push({ ...entry, id: newId(), amount: plan.nextInterest, note: `ดอกเบี้ย ${r.name} ${label}`, plan: 'interest' });
           r.no++;
+          if (r.nextFee !== undefined) { delete r.nextFee; r.amount = planOf(r).amount; }
         } else state.tx.push({ ...entry, id: newId(), amount: r.amount, note: r.name });
         r.next = addMonth(r.next, 1, r.day);
         added++;
@@ -648,7 +672,7 @@
     return upgrade(data);
   }
 
-  const api = { toInstallment, compareTerms, judgeTerms, newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
+  const api = { toInstallment, planOf, editPlan, compareTerms, judgeTerms, newState, parked, allowance, period, upcomingList, dueOn, cardPlan, savingGuesses, makeSaving, savingReview, credit, logSlip, slipReport, budgetPlan, proposeBudget, installment, cycle, summary, totalBudget, suggestBudgets, insights, advice, report, planner, pickInstallments, judge, survival, cardStatus, postRecurring, balance, isDuplicate, parseDates, payee, restore, addDays, addMonth, newId, round };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Store = api;
 })(this);
