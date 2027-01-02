@@ -345,11 +345,13 @@ function home() {
   const quick = state.quick.map((q) => h('button', {
     className: 'soft',
     onclick: () => {
-      const added = addTx({ date: today(), amount: q.amount, type: 'out', cat: q.cat, wallet: q.wallet, note: q.name });
+      const added = addTx(q.type === 'in'
+        ? { date: today(), amount: q.amount, type: 'in', cat: 'income', source: q.source, wallet: q.wallet, note: q.name }
+        : { date: today(), amount: q.amount, type: 'out', cat: q.cat, wallet: q.wallet, note: q.name });
       toast(`จด ${q.name} ${baht(q.amount)} บาทแล้ว`, { undo: undoAdd(added) });
       render();
     },
-  }, `${q.name} ${baht(q.amount)}`));
+  }, q.type === 'in' ? `+ ${q.name} ${baht(q.amount)}` : `${q.name} ${baht(q.amount)}`));
   const head = s.todayLeft === null
     ? [h('p', null, 'ยังไม่ได้ตั้งงบของรอบนี้'), s.income ? null : h('small', null, 'จดเงินที่เข้าบัญชีจริงเป็นรายรับ แล้วแอปจะเสนองบให้'), budgetEditor(0)]
     : [...todayHead(Store.allowance(state, today())),
@@ -880,7 +882,18 @@ function itemForm(withDay) {
     onchange: () => { catField.hidden = kind.value === 'save'; },
   }) : null;
   const catField = field('หมวด', cat);
-  return [field('ชื่อ', name), field('ยอดเงิน', amount), kind && field('ประเภท', kind), catField, field(kind ? 'จากกระเป๋า' : 'กระเป๋า', wallet),
+  // ปุ่มด่วนตั้งเป็นรายรับได้ หมวดจะสลับเป็นหมวดรายรับ และตั้งกระเป๋าเริ่มต้นเป็นบัญชีธนาคาร
+  const quickKind = withDay ? null : select([{ id: 'out', name: 'รายจ่าย' }, { id: 'in', name: 'รายรับ' }], 'out');
+  const source = select(incomeSources().map((n) => ({ id: n, name: n })), 'อื่น ๆ');
+  const sourceField = field('หมวดรายรับ', source);
+  sourceField.hidden = true;
+  if (quickKind) quickKind.onchange = () => {
+    const income = quickKind.value === 'in';
+    catField.hidden = income;
+    sourceField.hidden = !income;
+    wallet.value = income ? 'bank' : 'cash';
+  };
+  return [quickKind && field('ประเภท', quickKind), field('ชื่อ', name), field('ยอดเงิน', amount), kind && field('ประเภท', kind), catField, withDay ? null : sourceField, field(kind ? 'จากกระเป๋า' : 'กระเป๋า', wallet),
     withDay ? field('ครบกำหนดครั้งถัดไป (จากนั้นลงให้ทุกเดือน)', date) : null,
     h('button', {
       onclick: () => {
@@ -893,7 +906,7 @@ function itemForm(withDay) {
           const saving = kind?.value === 'save' ? { type: 'move', cat: 'save', to: saveWallet.id } : { type: 'out' };
           state.recurring.push({ ...item, ...saving, next: date.value, day: Number(date.value.slice(8)) });
           Store.postRecurring(state, today());
-        } else state.quick.push(item);
+        } else state.quick.push(quickKind.value === 'in' ? { ...item, type: 'in', cat: 'income', source: source.value } : item);
         save();
         render();
       },
@@ -1015,7 +1028,7 @@ function settings() {
           render();
         },
       }, 'เพิ่ม'))),
-    card('ปุ่มจดด่วน', removable('quick', (q) => `${q.name} ${baht(q.amount)}`), itemForm(false)),
+    card('ทำ shortcut รายจ่าย/รายรับด่วน', removable('quick', (q) => `${q.name} ${baht(q.amount)}${q.type === 'in' ? ' · รายรับ' : ''}`), itemForm(false)),
     card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)}${r.type === 'move' ? ' โอนเข้าเงินออม' : ''} (${r.months ? `งวด ${r.no}/${r.months} สุดท้าย ${thai(Store.addMonth(r.next, r.months - r.no, r.day))} ` : ''}ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
     card('สำรองและกู้ข้อมูล',
       h('small', null, 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น ควรสำรองเป็นประจำ ไฟล์สำรองมีข้อมูลการเงินของคุณ เก็บในที่ส่วนตัว'),
