@@ -18,8 +18,6 @@ let editing = null;
 let month = today().slice(0, 7);
 // ว่าง = ดูทั้งเดือน
 let day = '';
-// วันที่ที่เลือกในปฏิทินตอนกดปุ่ม +
-let addDate = '';
 let drafts = [];
 let reading = '';
 let proposal = null;
@@ -557,7 +555,7 @@ function txItem(t) {
   const detail = `${thai(t.date)} · ${t.type === 'move' ? `${catName(t.cat)} จาก ${walletName(t.wallet)} ไป ${walletName(t.to)}` : walletName(t.wallet)}`;
   const amount = `${{ in: '+', out: '−', move: '⇄ ' }[t.type]}${baht(t.amount)}`;
   return itemRow(t.note || catName(t.cat), detail, amount,
-    () => { editFrom = 'items'; addDate = ''; editing = t.id; go('add'); },
+    () => { editFrom = 'items'; editing = t.id; go('add'); },
     () => {
       if (!confirm(`ลบ "${t.note || catName(t.cat)}" ${baht(t.amount)} บาท?`)) return;
       const i = state.tx.indexOf(t);
@@ -707,7 +705,7 @@ function calendarPage() {
     h('div', { className: 'fab-space' }),
     h('button', {
       className: 'fab', 'aria-label': 'จดรายการใหม่',
-      onclick: () => { editing = null; addDate = day; go('add', 'entry-quick'); },
+      onclick: () => { editing = null; go('add', 'entry-quick'); },
     }, '+'),
   ];
 }
@@ -751,7 +749,7 @@ function entryForm() {
   });
   quickHint.textContent = 'แตะช่องนี้ แล้วกดไมค์บนแป้นพิมพ์เพื่อพูด หรือพิมพ์เอง';
   const wallet = select(state.wallets, old?.wallet || 'cash');
-  const date = h('input', { type: 'date', value: old?.date || addDate || today() });
+  const date = h('input', { type: 'date', value: old?.date || today() });
   const to = select(state.wallets, old?.to || 'cash');
   const sources = incomeSources();
   const source = select(sources.map((name) => ({ id: name, name })), old?.source || sources[0]);
@@ -853,7 +851,6 @@ function entryForm() {
     back();
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
-    !old && addDate && addDate !== today() ? h('div', { className: 'next-money' }, `จะจดลงวันที่ ${thai(addDate)}`) : null,
     quick && field('พูดหรือพิมพ์ทีเดียว', quick), quick && quickHint,
     field('ประเภท', type), field('ยอดเงิน (บาท)', amount), sourceField, field('รายการ', note), catField,
     more,
@@ -1221,7 +1218,7 @@ function render() {
   // แตะแท็บจด เปิดแป้นตัวเลขที่ช่องยอดเงินทันที
   document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', {
     className: id === tab ? 'on' : '', 'aria-current': id === tab ? 'page' : 'false',
-    onclick: () => { editing = null; planEditing = null; addDate = ''; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
+    onclick: () => { editing = null; planEditing = null; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
   }, name)));
 }
 // ไปหน้าที่เลือก ถ้าระบุช่อง จะเลื่อนไปและวางเคอร์เซอร์ที่ช่องนั้น
