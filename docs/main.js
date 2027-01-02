@@ -570,6 +570,9 @@ function overview() {
   ];
 }
 
+// หมวดรายรับ: ชุดตั้งต้น บวกที่ผู้ใช้เพิ่มเอง โดยให้ "อื่น ๆ" อยู่ท้ายเสมอ
+const incomeSources = () => [...new Set(['เงินเดือน', 'เบี้ยประชุม', 'ค่าล่วงเวลา (โอที)', 'ดอกเบี้ย', 'มีคนให้', ...(state.incomeSources || [])]), 'อื่น ๆ'];
+
 function entryForm() {
   const old = state.tx.find((t) => t.id === editing);
   const type = select([{ id: 'out', name: 'รายจ่าย' }, { id: 'in', name: 'รายรับ' }, ...MOVES], (old?.type === 'move' ? (isMove(old.cat) ? old.cat : 'move') : old?.type) || 'out');
@@ -608,9 +611,9 @@ function entryForm() {
   const wallet = select(state.wallets, old?.wallet || 'cash');
   const date = h('input', { type: 'date', value: old?.date || today() });
   const to = select(state.wallets, old?.to || 'cash');
-  const sources = ['เงินเดือน', 'เบี้ยประชุม', 'ค่าล่วงเวลา (โอที)', 'ดอกเบี้ย', 'มีคนให้', 'อื่น ๆ'];
+  const sources = incomeSources();
   const source = select(sources.map((name) => ({ id: name, name })), old?.source || sources[0]);
-  const sourceField = field('ที่มาของรายรับ (ถ้าเลือกอื่น ๆ พิมพ์บอกช่องถัดไป)', source);
+  const sourceField = field('หมวดรายรับ (ถ้าเลือกอื่น ๆ พิมพ์บอกช่องถัดไป)', source);
   const catField = field('หมวด', cat);
   const toField = field('ไปกระเป๋า', to);
   const walletField = field('กระเป๋า', wallet);
@@ -972,6 +975,7 @@ function settings() {
   const dates = h('textarea', { id: 'paydays', rows: '3', placeholder: '24/1/2573 22/2/2573 ...' });
   const last = localStorage.getItem(BACKUP_KEY);
   const newCat = h('input', { placeholder: 'ชื่อหมวดใหม่' });
+  const newSource = h('input', { placeholder: 'ชื่อหมวดรายรับใหม่' });
   return [
     card('วันเงินเดือนเข้า',
       state.paydays.length ? h('div', { className: 'chips' }, [...state.paydays].sort().map((d) => h('button', {
@@ -994,10 +998,22 @@ function settings() {
         inputmode: 'decimal', value: Store.summary(state, today()).budget ? String(Store.summary(state, today()).budget) : '',
         onchange: (e) => { editBudget(toAmount(e.target.value) || 0); rerender(); },
       }))),
-    card('หมวด',
+    card('หมวดรายจ่าย',
       h('small', null, state.cats.map((c) => c.name).join(', ')),
       h('div', { className: 'row', style: 'align-items:flex-end' }, field('ชื่อหมวดใหม่', newCat), h('button', {
         onclick: () => { if (newCat.value.trim()) { state.cats.push({ id: Store.newId(), name: newCat.value.trim(), budget: 0 }); save(); render(); } },
+      }, 'เพิ่ม'))),
+    card('หมวดรายรับ',
+      h('small', null, incomeSources().join(', ')),
+      h('div', { className: 'row', style: 'align-items:flex-end' }, field('ชื่อหมวดรายรับใหม่', newSource), h('button', {
+        onclick: () => {
+          const name = newSource.value.trim();
+          if (!name) return;
+          if (incomeSources().includes(name)) return showError(newSource, 'มีหมวดนี้แล้ว');
+          state.incomeSources = [...(state.incomeSources || []), name];
+          save();
+          render();
+        },
       }, 'เพิ่ม'))),
     card('ปุ่มจดด่วน', removable('quick', (q) => `${q.name} ${baht(q.amount)}`), itemForm(false)),
     card('รายการที่เกิดซ้ำทุกเดือน', removable('recurring', (r) => `${r.name} ${baht(r.amount)}${r.type === 'move' ? ' โอนเข้าเงินออม' : ''} (${r.months ? `งวด ${r.no}/${r.months} สุดท้าย ${thai(Store.addMonth(r.next, r.months - r.no, r.day))} ` : ''}ครั้งถัดไป ${thai(r.next)})`), itemForm(true)),
