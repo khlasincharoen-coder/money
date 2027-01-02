@@ -73,3 +73,4 @@ button.plan-item.on, button.plan-term.on { border-color: var(--pink); background
 button.plan-save { display: block; width: 100%; margin: 10px 0 4px; }
 button.plan-save:disabled { opacity: .35; }
 .next-money { font-weight: 700; margin: 6px 0; }
+.deadline { font-weight: 700; margin: 8px 0; }

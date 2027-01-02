@@ -474,7 +474,11 @@
       const { closed } = cardStatus(state, w, today);
       return state.tx.filter((t) => t.type === 'out' && !t.recurring && t.wallet === w.id && t.date > closed && t.date <= today);
     }).sort((a, b) => b.amount - a.amount);
-    return { ready: true, income: s.income, booked: v.next, fixed, living, source, free, items, level: v.level };
+    // ขอผ่อนได้ก่อนวันตัดยอดเท่านั้น เอาวันตัดยอดที่ใกล้สุดของบัตรที่มีรายการ days = จำนวนวันที่ยังขอได้ รวมวันนี้
+    const date = cards.filter((w) => items.some((t) => t.wallet === w.id))
+      .map((w) => addMonth(cardStatus(state, w, today).closed, 1, w.card.close)).sort()[0];
+    const deadline = date ? { date, days: daysBetween(today, date) } : null;
+    return { ready: true, income: s.income, booked: v.next, fixed, living, source, free, items, deadline, level: v.level };
   }
 
   // เลือกรายการใหญ่ก่อน จนภาระรอบหน้าลดพอส่วนที่ขาด

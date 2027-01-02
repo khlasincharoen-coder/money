@@ -486,6 +486,9 @@ function plannerCard() {
       found.free < 0 ? `เงินรอบหน้าจะขาดราว ${baht(-found.free)}\u00a0บาท`
         : found.free > 0 ? `เงินรอบหน้าจะเหลือราว ${baht(found.free)}\u00a0บาท` : 'เงินรอบหน้าจะพอดี ไม่เหลือและไม่ขาด'),
     h('small', null, `คิดจากรายรับรอบนี้ ${baht(found.income)} หักบัตรที่รูดแล้ว ${baht(found.booked)} รายการประจำ ${baht(found.fixed)} และค่าใช้จ่ายสด ${baht(found.living)} (${found.source === 'records' ? 'จากที่จดจริง' : 'ประมาณจากงบ'})`),
+    found.free < 0 && found.deadline ? h('p', { className: 'bad deadline' }, found.deadline.days > 0
+      ? `หมายเหตุ: ถ้าจะผ่อน ต้องขอธนาคารก่อนวันที่ ${thai(found.deadline.date)} (เหลืออีก ${found.deadline.days}\u00a0วัน รวมวันนี้) ไม่เช่นนั้นต้องหาเงินมาโปะ ${baht(-found.free)}\u00a0บาท เพื่อจ่ายบัตรเต็มจำนวน`
+      : `หมายเหตุ: วันนี้ตัดยอดแล้ว ขอผ่อนรอบนี้ไม่ทัน ต้องหาเงินมาโปะ ${baht(-found.free)}\u00a0บาท เพื่อจ่ายบัตรเต็มจำนวน`) : null,
     field('ดอกเบี้ยผ่อนต่อเดือน (%)', rate), which,
     h('h2', null, 'กำลังจะซื้อของใหม่'), field('ราคา', price), buy);
 }

@@ -469,3 +469,14 @@ test('after converting, the next round gains exactly what the installment advice
     assert.strictEqual(Store.planner(s, '2030-01-20').free, Store.round(before.free + three.relief), before.source);
   }
 });
+
+test('the installment deadline is the next statement date of the card that holds the purchases', () => {
+  const s = Store.newState();
+  s.paydays = ['2030-01-01', '2030-02-01'];
+  s.totalBudget = 11000;
+  s.wallets.push({ id: 'card', name: 'card', opening: 0, card: { close: 17, due: 1 } });
+  s.tx.push(tx('2030-01-02', 10000, { type: 'in', cat: 'income', wallet: 'bank' }), tx('2030-01-02', 1202, { wallet: 'card' }));
+  assert.deepStrictEqual(Store.planner(s, '2030-01-02').deadline, { date: '2030-01-17', days: 15 });
+  assert.deepStrictEqual(Store.planner(s, '2030-01-16').deadline, { date: '2030-01-17', days: 1 });
+  assert.deepStrictEqual(Store.planner(s, '2030-01-17').deadline, { date: '2030-01-17', days: 0 });
+});
