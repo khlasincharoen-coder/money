@@ -440,8 +440,7 @@ function plannerCard() {
       buy.textContent = '';
       return;
     }
-    if (found.free >= 0) which.replaceChildren(h('div', { className: 'good' }, 'ยอดบัตรที่รูดแล้ว ยังไม่จำเป็นต้องผ่อน จ่ายเต็มได้'));
-    else {
+    if (found.free < 0) {
       const { options, best } = Store.compareTerms(found.items, -found.free, percent);
       const shown = options.find((o) => o.months === chosen) || best;
       const marked = shown ? shown.picked.filter((t) => selected.has(t.id)) : [];
@@ -489,7 +488,7 @@ function plannerCard() {
     found.free < 0 && found.deadline ? h('p', { className: 'bad deadline' }, found.deadline.days > 0
       ? `หมายเหตุ: ถ้าจะผ่อน ต้องขอธนาคารก่อนวันที่ ${thai(found.deadline.date)} (เหลืออีก ${found.deadline.days}\u00a0วัน รวมวันนี้) ไม่เช่นนั้นต้องหาเงินมาโปะ ${baht(-found.free)}\u00a0บาท เพื่อจ่ายบัตรเต็มจำนวน`
       : `หมายเหตุ: วันนี้ตัดยอดแล้ว ขอผ่อนรอบนี้ไม่ทัน ต้องหาเงินมาโปะ ${baht(-found.free)}\u00a0บาท เพื่อจ่ายบัตรเต็มจำนวน`) : null,
-    field('ดอกเบี้ยผ่อนต่อเดือน (%)', rate), which,
+    found.free < 0 ? [field('ดอกเบี้ยผ่อนต่อเดือน (%)', rate), which] : null,
     h('h2', null, 'กำลังจะซื้อของใหม่'), field('ราคา', price), buy);
 }
 
