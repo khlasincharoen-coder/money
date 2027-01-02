@@ -446,7 +446,7 @@ function plannerCard() {
       const shown = options.find((o) => o.months === chosen) || best;
       const marked = shown ? shown.picked.filter((t) => selected.has(t.id)) : [];
       const after = Store.round(found.free + marked.reduce((sum, t) => sum + t.amount - t.monthly, 0));
-      which.replaceChildren(h('div', { className: 'bad' }, `เงินรอบหน้าจะขาดราว ${baht(-found.free)} บาท`),
+      which.replaceChildren(
         ...(best ? [
           h('h2', null, `แนะนำ ผ่อน ${best.months} เดือน`),
           h('small', null, best.short ? `ยังขาดอีก ${baht(best.short)} บาท ต้องลดรายจ่ายอื่นด้วย` : 'พอส่วนที่ขาด และเสียดอกเบี้ยน้อยที่สุด'),
@@ -482,7 +482,9 @@ function plannerCard() {
   for (const el of [price, rate]) el.oninput = sync;
   sync();
   return card('ตัวช่วยเรื่องผ่อน',
-    h('div', { className: 'row' }, 'เงินรอบหน้าที่ยังว่าง', h('b', { className: found.free < 0 ? 'bad' : '' }, baht(found.free))),
+    h('p', { className: found.free < 0 ? 'bad next-money' : 'good next-money' },
+      found.free < 0 ? `เงินรอบหน้าจะขาดราว ${baht(-found.free)}\u00a0บาท`
+        : found.free > 0 ? `เงินรอบหน้าจะเหลือราว ${baht(found.free)}\u00a0บาท` : 'เงินรอบหน้าจะพอดี ไม่เหลือและไม่ขาด'),
     h('small', null, `คิดจากรายรับรอบนี้ ${baht(found.income)} หักบัตรที่รูดแล้ว ${baht(found.booked)} รายการประจำ ${baht(found.fixed)} และค่าใช้จ่ายสด ${baht(found.living)} (${found.source === 'records' ? 'จากที่จดจริง' : 'ประมาณจากงบ'})`),
     field('ดอกเบี้ยผ่อนต่อเดือน (%)', rate), which,
     h('h2', null, 'กำลังจะซื้อของใหม่'), field('ราคา', price), buy);

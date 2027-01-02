@@ -72,3 +72,4 @@ button.plan-item .tap { grid-column: 1 / -1; color: var(--pink); font-weight: 70
 button.plan-item.on, button.plan-term.on { border-color: var(--pink); background: #fdf1f4; }
 button.plan-save { display: block; width: 100%; margin: 10px 0 4px; }
 button.plan-save:disabled { opacity: .35; }
+.next-money { font-weight: 700; margin: 6px 0; }
