@@ -541,6 +541,8 @@ function overview() {
 }
 
 let planEditing = null;
+// วันที่ที่เลือกในปฏิทินตอนกดปุ่ม + ใช้กับรายการเดียว ทางเข้าอื่นเริ่มที่วันปัจจุบัน
+let addDate = '';
 const openGroups = new Set();
 
 function itemRow(title, detail, amount, edit, remove) {
@@ -705,7 +707,7 @@ function calendarPage() {
     h('div', { className: 'fab-space' }),
     h('button', {
       className: 'fab', 'aria-label': 'จดรายการใหม่',
-      onclick: () => { editing = null; go('add', 'entry-quick'); },
+      onclick: () => { editing = null; addDate = day; go('add', 'entry-quick'); },
     }, '+'),
   ];
 }
@@ -749,7 +751,9 @@ function entryForm() {
   });
   quickHint.textContent = 'แตะช่องนี้ แล้วกดไมค์บนแป้นพิมพ์เพื่อพูด หรือพิมพ์เอง';
   const wallet = select(state.wallets, old?.wallet || 'cash');
-  const date = h('input', { type: 'date', value: old?.date || today() });
+  const date = h('input', { type: 'date', value: old?.date || addDate || today() });
+  const dayNote = h('div', { className: 'next-money' });
+  const dateToday = h('button', { className: 'soft', type: 'button', onclick: () => { date.value = today(); date.dispatchEvent(new Event('change')); } }, 'วันนี้');
   const to = select(state.wallets, old?.to || 'cash');
   const sources = incomeSources();
   const source = select(sources.map((name) => ({ id: name, name })), old?.source || sources[0]);
@@ -768,7 +772,7 @@ function entryForm() {
   const planBox = h('div', null, h('label', null, plan, old ? ' เปลี่ยนรายการนี้เป็นผ่อนชำระ (แทนการจ่ายเต็ม)' : ' ผ่อนชำระ (ยอดเงินด้านบนคือราคาเต็ม)'), planFields);
   // ช่องที่ใช้ไม่บ่อยพับไว้ หัวข้อบอกค่าที่ตั้งอยู่
   const moreText = h('small');
-  const more = h('details', { className: 'more' }, h('summary', null, 'เพิ่มเติม', moreText), walletField, toField, field('วันที่', date), planBox);
+  const more = h('details', { className: 'more' }, h('summary', null, 'เพิ่มเติม', moreText), walletField, toField, field('วันที่', date), dateToday, planBox);
   const sync = () => {
     catField.hidden = type.value !== 'out';
     sourceField.hidden = type.value !== 'in';
@@ -776,6 +780,8 @@ function entryForm() {
     walletField.firstChild.textContent = isMove(type.value) ? 'จากกระเป๋า' : 'กระเป๋า';
     if (isMove(type.value)) more.open = true;
     const when = date.value === today() ? 'วันนี้' : date.value ? thai(date.value) : 'ยังไม่ใส่วันที่';
+    dayNote.hidden = Boolean(old) || !addDate || !date.value || date.value === today();
+    dayNote.textContent = dayNote.hidden ? '' : `จะจดลงวันที่ ${thai(date.value)}`;
     moreText.textContent = [isMove(type.value) ? `${walletName(wallet.value)} ไป ${walletName(to.value)}` : walletName(wallet.value), when, plan.checked && !planBox.hidden ? 'ผ่อน' : null].filter(Boolean).join(' · ');
   };
   type.onchange = () => {
@@ -839,6 +845,7 @@ function entryForm() {
     }
     // จดใหม่ อยู่หน้าเดิม ล้างฟอร์มพร้อมจดรายการถัดไป
     const added = addTx(t);
+    addDate = '';
     toast(`บันทึก ${baht(value)} บาทแล้ว`, { undo: undoAdd(added) });
     go('add', 'entry-quick');
   };
@@ -851,6 +858,7 @@ function entryForm() {
     back();
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
+    dayNote,
     quick && field('พูดหรือพิมพ์ทีเดียว', quick), quick && quickHint,
     field('ประเภท', type), field('ยอดเงิน (บาท)', amount), sourceField, field('รายการ', note), catField,
     more,
@@ -1218,11 +1226,12 @@ function render() {
   // แตะแท็บจด เปิดแป้นตัวเลขที่ช่องยอดเงินทันที
   document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', {
     className: id === tab ? 'on' : '', 'aria-current': id === tab ? 'page' : 'false',
-    onclick: () => { editing = null; planEditing = null; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
+    onclick: () => { editing = null; planEditing = null; addDate = ''; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
   }, name)));
 }
 // ไปหน้าที่เลือก ถ้าระบุช่อง จะเลื่อนไปและวางเคอร์เซอร์ที่ช่องนั้น
 function go(id, focusId = '') {
+  if (id !== 'add') addDate = '';
   tab = id;
   render();
   window.scrollTo(0, 0);
