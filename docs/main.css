@@ -84,5 +84,8 @@ details.group > summary { list-style: none; }
 .item > .row > b { white-space: nowrap; }
 .item-actions { justify-content: flex-end; gap: 8px; }
 nav button { white-space: nowrap; font-size: .85rem; padding: 4px 0; }
-.chips.views { display: grid; grid-template-columns: auto auto auto auto; gap: 6px; }
-.chips.views > button { white-space: nowrap; padding: 8px 4px; font-size: .9rem; min-height: 44px; }
+.cal button.today { background: #f6d5de; font-weight: 700; }
+details.group > summary > b { white-space: nowrap; }
+details.group > summary small { display: block; }
+.fab { position: fixed; right: 16px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px); width: 60px; height: 60px; min-height: 0; padding: 0; border-radius: 50%; font-size: 2rem; line-height: 1; z-index: 2; box-shadow: 0 4px 12px #0004; }
+.fab-space { height: 84px; }

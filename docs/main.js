@@ -16,7 +16,10 @@ try {
 let tab = 'home';
 let editing = null;
 let month = today().slice(0, 7);
-let day = today();
+// ว่าง = ดูทั้งเดือน
+let day = '';
+// วันที่ที่เลือกในปฏิทินตอนกดปุ่ม +
+let addDate = '';
 let drafts = [];
 let reading = '';
 let proposal = null;
@@ -519,28 +522,6 @@ function overview() {
   }, label);
   const cats = s.cats.filter((c) => c.used).sort((a, b) => b.used - a.used)
     .map((c) => h('div', { className: 'row' }, h('span', null, c.name), h('span', null, bahtU(c.used))));
-  const [y, m] = month.split('-').map(Number);
-  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
-  const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const cells = Array.from({ length: first }, () => h('span'));
-  // รายการประจำที่จะครบกำหนดในเดือนนี้ แสดงเป็นป้ายสีแยกจากยอดที่ใช้ไปแล้ว
-  const due = Store.dueOn(state, now, `${month}-01`, `${month}-${String(count).padStart(2, '0')}`);
-  for (let i = 1; i <= count; i++) {
-    const date = `${month}-${String(i).padStart(2, '0')}`;
-    const total = state.tx.filter((t) => t.date === date && t.type === 'out').reduce((a, t) => a + t.amount, 0);
-    const dueHere = due.filter((x) => x.date === date);
-    const dueOut = dueHere.filter((x) => !x.save).reduce((a, x) => a + x.amount, 0);
-    const label = total ? h('small', null, baht(Math.round(total)))
-      : dueOut ? h('small', { className: 'due' }, baht(Math.round(dueOut)))
-        : dueHere.length ? h('small', { className: 'due' }, 'ออม') : null;
-    const payday = state.paydays.includes(date) ? h('small', { className: 'pay' }, 'เงินเข้า') : null;
-    cells.push(h('button', { className: 'soft' + (date === day ? ' on' : ''), onclick: () => { day = date; render(); } },
-      String(i), label, payday, !label && !payday ? h('small', null, ' ') : null));
-  }
-  const dueDay = due.filter((x) => x.date === day).map((x) => h('div', { className: 'row' },
-    h('div', null, x.name, h('small', null, `${thai(x.date)} · ครบกำหนด${x.save ? ' · โอนเข้าเงินออม ไม่นับในงบ' : ''}`)),
-    h('span', { className: 'due' }, bahtU(x.amount))));
-  const move = (n) => () => { month = Store.addMonth(month + '-01', n).slice(0, 7); day = month + '-01'; render(); };
   const budget = withBudget && s.budget;
   return [
     h('div', { className: 'chips period' }, pick('cycle', 'ตามรอบเงินเดือน'), pick('month', 'ตามเดือนปฏิทิน')),
@@ -558,22 +539,11 @@ function overview() {
     plannerCard(),
     insightCard(),
     card('ใช้ไปกับอะไร', cats.length ? cats : h('small', null, 'ยังไม่มีข้อมูล')),
-    card('ปฏิทิน',
-      h('div', { className: 'row' }, h('button', { className: 'soft', 'aria-label': 'เดือนก่อน', onclick: move(-1) }, '‹'),
-        h('b', null, new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })),
-        h('button', { className: 'soft', 'aria-label': 'เดือนถัดไป', onclick: move(1) }, '›')),
-      h('div', { className: 'cal' }, ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((d) => h('small', null, d)), cells),
-      h('h2', null, thai(day)),
-      state.paydays.includes(day) ? h('small', { className: 'pay' }, 'วันเงินเดือนเข้า') : null,
-      txList(state.tx.filter((t) => t.date === day), dueDay.length ? '' : 'ไม่มีรายการ'),
-      dueDay.length ? [h('small', null, 'รายการประจำที่จะครบกำหนด'), ...dueDay] : null),
   ];
 }
 
-let itemsView = 'now';
 let planEditing = null;
 const openGroups = new Set();
-const ITEM_VIEWS = [['past', 'ก่อนรอบนี้'], ['now', 'รอบนี้'], ['future', 'อนาคต'], ['all', 'ทั้งหมด']];
 
 function itemRow(title, detail, amount, edit, remove) {
   return h('div', { className: 'item' },
@@ -587,7 +557,7 @@ function txItem(t) {
   const detail = `${thai(t.date)} · ${t.type === 'move' ? `${catName(t.cat)} จาก ${walletName(t.wallet)} ไป ${walletName(t.to)}` : walletName(t.wallet)}`;
   const amount = `${{ in: '+', out: '−', move: '⇄ ' }[t.type]}${baht(t.amount)}`;
   return itemRow(t.note || catName(t.cat), detail, amount,
-    () => { editFrom = 'items'; editing = t.id; go('add'); },
+    () => { editFrom = 'items'; addDate = ''; editing = t.id; go('add'); },
     () => {
       if (!confirm(`ลบ "${t.note || catName(t.cat)}" ${baht(t.amount)} บาท?`)) return;
       const i = state.tx.indexOf(t);
@@ -598,12 +568,12 @@ function txItem(t) {
     });
 }
 
-function planItem(r) {
-  const detail = `ครั้งถัดไป ${thai(r.next)}${r.months ? ` · งวด ${r.no}/${r.months}` : ' · ทุกเดือน'} · ${walletName(r.wallet)}`;
-  return itemRow(r.name, detail, baht(r.amount),
+function planItem(r, date, amount) {
+  const detail = `${thai(date)} · ยังไม่ถึงกำหนด${r.months ? ` · ผ่อน ${r.months} เดือน` : ' · ทุกเดือน'} · ${walletName(r.wallet)}`;
+  return itemRow(r.name, detail, baht(amount),
     () => { planEditing = r.id; render(); window.scrollTo(0, 0); },
     () => {
-      if (!confirm(`เลิกรายการ "${r.name}"? งวดต่อจากนี้จะไม่ถูกบันทึก รายการที่ลงไปแล้วยังอยู่`)) return;
+      if (!confirm(`เลิกรายการ "${r.name}" ทั้งหมด? งวดต่อจากนี้ทุกงวดจะไม่ถูกบันทึก รายการที่ลงไปแล้วยังอยู่`)) return;
       const i = state.recurring.indexOf(r);
       state.recurring.splice(i, 1);
       save();
@@ -670,40 +640,75 @@ function planForm(r) {
     h('div', { className: 'row save-bar' }, h('button', { onclick: submit }, 'บันทึก'), h('button', { className: 'soft', onclick: close }, 'ยกเลิก')));
 }
 
-function itemsPage() {
+function calendarPage() {
   const now = today();
-  const start = Store.cycle(state.paydays, now).start;
   const editingPlan = state.recurring.find((r) => r.id === planEditing);
   if (editingPlan) return [planForm(editingPlan)];
-  const inView = { past: (t) => t.date < start, now: (t) => t.date >= start && t.date <= now, future: (t) => t.date > now, all: () => true }[itemsView];
+  const [y, m] = month.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const from = `${month}-01`;
+  const to = `${month}-${String(count).padStart(2, '0')}`;
+  // รายการประจำที่จะครบกำหนดในเดือนนี้ แยกตามรายการ เพื่อกดแก้หรือเลิกได้
+  const due = state.recurring.flatMap((r) => Store.dueOn({ ...state, recurring: [r] }, now, from, to).map((x) => ({
+    ...x, plan: r,
+    amount: r.nextFee !== undefined && x.date !== r.next ? Store.round(Store.planOf(r).principal + Store.planOf(r).interest) : x.amount,
+  })));
+  const cells = Array.from({ length: first }, () => h('span'));
+  for (let i = 1; i <= count; i++) {
+    const date = `${month}-${String(i).padStart(2, '0')}`;
+    const total = state.tx.filter((t) => t.date === date && t.type === 'out').reduce((a, t) => a + t.amount, 0);
+    const dueHere = due.filter((x) => x.date === date);
+    const dueOut = dueHere.filter((x) => !x.save).reduce((a, x) => a + x.amount, 0);
+    const label = total ? h('small', null, baht(Math.round(total)))
+      : dueOut ? h('small', { className: 'due' }, baht(Math.round(dueOut)))
+        : dueHere.length ? h('small', { className: 'due' }, 'ออม') : null;
+    const payday = state.paydays.includes(date) ? h('small', { className: 'pay' }, 'เงินเข้า') : null;
+    cells.push(h('button', {
+      className: 'soft' + (date === day ? ' on' : '') + (date === now ? ' today' : ''), 'aria-pressed': String(date === day),
+      onclick: () => { day = day === date ? '' : date; render(); },
+    }, String(i), label, payday, !label && !payday ? h('small', null, ' ') : null));
+  }
+  const move = (n) => () => { month = Store.addMonth(from, n).slice(0, 7); day = ''; render(); };
+  const shown = (date) => (day ? date === day : date >= from && date <= to);
   const groups = new Map();
-  const add = (id, name, order, date, amount, row) => {
-    if (!groups.has(id)) groups.set(id, { id, name, order, total: 0, rows: [] });
+  const add = (x, date, amount, row, coming) => {
+    const [id, name, order] = x.type === 'out' ? [x.cat, catName(x.cat), 0] : x.type === 'in' ? ['income', 'รายรับ', 1] : ['move', 'โอนเงินและเงินออม', 2];
+    if (!groups.has(id)) groups.set(id, { id, name, order, total: 0, coming: 0, rows: [] });
     const g = groups.get(id);
     g.total = Store.round(g.total + amount);
+    if (coming) g.coming = Store.round(g.coming + amount);
     g.rows.push({ date, row });
   };
-  const place = (x, date, amount, row) => {
-    if (x.type === 'out') add(x.cat, catName(x.cat), 0, date, amount, row);
-    else if (x.type === 'in') add('income', 'รายรับ', 1, date, amount, row);
-    else add('move', 'โอนเงินและเงินออม', 2, date, amount, row);
-  };
-  for (const t of state.tx.filter(inView)) place(t, t.date, t.amount, txItem(t));
-  if (itemsView === 'future') for (const r of state.recurring) place(r, r.next, r.amount, planItem(r));
+  for (const t of state.tx.filter((t) => shown(t.date))) add(t, t.date, t.amount, txItem(t), t.date > now);
+  for (const x of due.filter((x) => shown(x.date))) add(x.plan, x.date, x.amount, planItem(x.plan, x.date, x.amount), true);
   const sorted = [...groups.values()].sort((a, b) => a.order - b.order || b.total - a.total);
   return [
-    h('div', { className: 'chips period views' }, ITEM_VIEWS.map(([id, label]) => h('button', {
-      className: 'soft' + (itemsView === id ? ' on' : ''), 'aria-pressed': String(itemsView === id),
-      onclick: () => { itemsView = id; render(); },
-    }, label))),
-    itemsView === 'future' ? h('small', null, 'รายการประจำและผ่อนชำระแสดงเฉพาะครั้งถัดไป') : null,
+    card(null,
+      h('div', { className: 'row' }, h('button', { className: 'soft', 'aria-label': 'เดือนก่อน', onclick: move(-1) }, '‹'),
+        h('b', null, new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })),
+        h('button', { className: 'soft', 'aria-label': 'เดือนถัดไป', onclick: move(1) }, '›')),
+      h('div', { className: 'row' },
+        h('button', { className: 'soft', onclick: () => { month = now.slice(0, 7); day = now; render(); } }, 'วันนี้'),
+        day ? h('button', { className: 'soft', onclick: () => { day = ''; render(); } }, 'ดูทั้งเดือน') : null),
+      h('div', { className: 'cal' }, ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((d) => h('small', null, d)), cells)),
+    h('h2', null, day ? thai(day) : 'รายการทั้งเดือน'),
+    day && state.paydays.includes(day) ? h('small', { className: 'pay' }, 'วันเงินเดือนเข้า') : null,
     sorted.length ? sorted.map((g) => {
-      const box = h('details', { className: 'group', ...(openGroups.has(g.id) && { open: '' }) },
-        h('summary', null, h('span', null, `${g.name} (${g.rows.length})`), h('b', null, bahtU(g.total))),
-        g.rows.sort((a, b) => (itemsView === 'future' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date))).map((x) => x.row));
-      box.addEventListener('toggle', () => { if (box.open) openGroups.add(g.id); else openGroups.delete(g.id); });
+      // เลือกวันเดียว กางหัวข้อให้เลย
+      const box = h('details', { className: 'group', ...((day || openGroups.has(g.id)) && { open: '' }) },
+        h('summary', null,
+          h('span', null, `${g.name} (${g.rows.length})`, g.coming ? h('small', null, `ในนี้ยังไม่ถึงกำหนด ${baht(g.coming)} บาท`) : null),
+          h('b', null, bahtU(g.total))),
+        g.rows.sort((a, b) => a.date.localeCompare(b.date)).map((x) => x.row));
+      if (!day) box.addEventListener('toggle', () => { if (box.open) openGroups.add(g.id); else openGroups.delete(g.id); });
       return h('section', null, box);
     }) : card(null, h('small', null, 'ไม่มีรายการ')),
+    h('div', { className: 'fab-space' }),
+    h('button', {
+      className: 'fab', 'aria-label': 'จดรายการใหม่',
+      onclick: () => { editing = null; addDate = day; go('add', 'entry-quick'); },
+    }, '+'),
   ];
 }
 
@@ -746,7 +751,7 @@ function entryForm() {
   });
   quickHint.textContent = 'แตะช่องนี้ แล้วกดไมค์บนแป้นพิมพ์เพื่อพูด หรือพิมพ์เอง';
   const wallet = select(state.wallets, old?.wallet || 'cash');
-  const date = h('input', { type: 'date', value: old?.date || today() });
+  const date = h('input', { type: 'date', value: old?.date || addDate || today() });
   const to = select(state.wallets, old?.to || 'cash');
   const sources = incomeSources();
   const source = select(sources.map((name) => ({ id: name, name })), old?.source || sources[0]);
@@ -848,6 +853,7 @@ function entryForm() {
     back();
   };
   return card(old ? 'แก้รายการ' : 'จดเอง',
+    !old && addDate && addDate !== today() ? h('div', { className: 'next-money' }, `จะจดลงวันที่ ${thai(addDate)}`) : null,
     quick && field('พูดหรือพิมพ์ทีเดียว', quick), quick && quickHint,
     field('ประเภท', type), field('ยอดเงิน (บาท)', amount), sourceField, field('รายการ', note), catField,
     more,
@@ -1177,7 +1183,7 @@ function settings() {
   ];
 }
 
-const TABS = [['home', 'หน้าหลัก', home], ['overview', 'ภาพรวม', overview], ['add', 'จด', add], ['items', 'รายการ', itemsPage], ['wallets', 'กระเป๋า', wallets], ['settings', 'ตั้งค่า', settings]];
+const TABS = [['home', 'หน้าหลัก', home], ['overview', 'ภาพรวม', overview], ['add', 'จด', add], ['items', 'ปฏิทิน', calendarPage], ['wallets', 'กระเป๋า', wallets], ['settings', 'ตั้งค่า', settings]];
 
 // วาดหน้าใหม่หลังแก้ตัวเลขในช่อง โดยไม่ทำให้ช่องหรือปุ่มที่ผู้ใช้แตะต่อหายไป
 // ถ้าผู้ใช้แตะช่องกรอกถัดไป รอวาดตอนออกจากช่องกรอก แป้นพิมพ์จึงไม่หุบ
@@ -1215,7 +1221,7 @@ function render() {
   // แตะแท็บจด เปิดแป้นตัวเลขที่ช่องยอดเงินทันที
   document.getElementById('tabs').replaceChildren(...TABS.map(([id, name]) => h('button', {
     className: id === tab ? 'on' : '', 'aria-current': id === tab ? 'page' : 'false',
-    onclick: () => { editing = null; planEditing = null; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
+    onclick: () => { editing = null; planEditing = null; addDate = ''; go(id, id === 'add' && !drafts.length ? 'entry-quick' : ''); },
   }, name)));
 }
 // ไปหน้าที่เลือก ถ้าระบุช่อง จะเลื่อนไปและวางเคอร์เซอร์ที่ช่องนั้น
