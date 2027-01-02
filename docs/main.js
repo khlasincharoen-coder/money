@@ -753,7 +753,8 @@ function entryForm() {
   const wallet = select(state.wallets, old?.wallet || 'cash');
   const date = h('input', { type: 'date', value: old?.date || addDate || today() });
   // ปุ่ม Reset ในตัวเลือกวันที่ของไอโฟนทำให้ช่องว่าง ให้กลายเป็นวันปัจจุบันแทน
-  const fillDate = () => { if (!date.value) { date.value = today(); date.dispatchEvent(new Event('change')); } };
+  // หน้าต่างปฏิทินของไอโฟนไม่วาดใหม่ระหว่างเปิดอยู่ จึงปิดไปเลย เปิดครั้งต่อไปจะเป็นวันนี้
+  const fillDate = () => { if (!date.value) { date.value = today(); date.dispatchEvent(new Event('change')); date.blur(); } };
   for (const name of ['input', 'change', 'blur']) date.addEventListener(name, fillDate);
   const dayNote = h('div', { className: 'next-money' });
   const dateToday = h('button', { className: 'soft', type: 'button', onclick: () => { date.value = today(); date.dispatchEvent(new Event('change')); } }, 'วันนี้');
