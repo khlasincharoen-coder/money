@@ -753,8 +753,21 @@ function entryForm() {
   const wallet = select(state.wallets, old?.wallet || 'cash');
   const date = h('input', { type: 'date', value: old?.date || addDate || today() });
   // ปุ่ม Reset ในตัวเลือกวันที่ของไอโฟนทำให้ช่องว่าง ให้กลายเป็นวันปัจจุบันแทน
-  // หน้าต่างปฏิทินของไอโฟนไม่วาดใหม่ระหว่างเปิดอยู่ จึงปิดไปเลย เปิดครั้งต่อไปจะเป็นวันนี้
-  const fillDate = () => { if (!date.value) { date.value = today(); date.dispatchEvent(new Event('change')); date.blur(); } };
+  // ปฏิทินของไอโฟนไม่วาดเดือนใหม่ถ้าเลื่อนไปไกลมาก (เกิน 12 เดือน) กรณีนั้นจึงปิดหน้าต่างให้ เปิดใหม่จะเป็นเดือนปัจจุบัน
+  let lastDate = date.value;
+  const monthNo = (d) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  const fillDate = () => {
+    if (date.value) { lastDate = date.value; return; }
+    const far = Boolean(lastDate) && Math.abs(monthNo(lastDate) - monthNo(today())) > 12;
+    date.value = lastDate = today();
+    date.dispatchEvent(new Event('change'));
+    if (far && date.parentNode) {
+      const { parentNode, nextSibling } = date;
+      date.blur();
+      date.remove();
+      parentNode.insertBefore(date, nextSibling);
+    }
+  };
   for (const name of ['input', 'change', 'blur']) date.addEventListener(name, fillDate);
   const dayNote = h('div', { className: 'next-money' });
   const dateToday = h('button', { className: 'soft', type: 'button', onclick: () => { date.value = today(); date.dispatchEvent(new Event('change')); } }, 'วันนี้');
